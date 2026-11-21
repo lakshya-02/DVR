@@ -81,7 +81,8 @@ namespace DVR
             movie = isMovie;
             privateMedia = !string.IsNullOrEmpty(bearer);
             report = onStatus;
-            deadline = Time.realtimeSinceStartup + 20f;
+            // Live channels give up sooner so flipping past a dead channel feels like a TV.
+            deadline = Time.realtimeSinceStartup + (isMovie ? 20f : 12f);
             waiting = true;
             report?.Invoke("Connecting…");
 

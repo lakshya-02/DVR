@@ -25,11 +25,9 @@ public static partial class DvrBuild
 {
     private const string Root = "Assets/DVR";
     private const string ScenePath = Root + "/DVR.unity";
-    private static readonly Color Ink = Hex(0x191515);
     private static readonly Color Case = Hex(0x44312C);
     private static readonly Color Paper = Hex(0xF5E0BD);
     private static readonly Color Amber = Hex(0xD99550);
-    private static readonly Color Mint = Hex(0x96E1B5);
 
     [MenuItem("DVR/Rebuild prototype scene")]
     public static void Assemble()
@@ -54,6 +52,9 @@ public static partial class DvrBuild
         RenderSettings.skybox = null;
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
         RenderSettings.ambientLight = Hex(0x7D6C61);
+        RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
+        RenderSettings.customReflectionTexture = StudioReflection();
+        RenderSettings.reflectionIntensity = 0.85f;
         BuildProjectionRoom(rig);
 
         ConfigureAndroid();
@@ -207,61 +208,34 @@ public static partial class DvrBuild
         UnityEngine.Object.DestroyImmediate(box.GetComponent<Collider>());
     }
 
-    private static Material MaterialAsset(string name, Color color)
-    {
-        var path = $"{Root}/{name}.mat";
-        var material = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (material == null)
-        {
-            material = new Material(Shader.Find("Unlit/Color")) { name = name };
-            AssetDatabase.CreateAsset(material, path);
-        }
-
-        material.color = color;
-        EditorUtility.SetDirty(material);
-        return material;
-    }
-
+    // Flat top and bottom faces with their own vertices, so printed artwork is lit evenly to the rim.
     private static Mesh RingMesh(string name, float inner, float outer, float thickness)
     {
-        var path = $"{Root}/{name}.asset";
-        var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
-        if (existing != null) return existing;
-
         const int segments = 64;
-        var vertices = new Vector3[4 * segments];
-        var triangles = new int[24 * segments];
+        var vertices = new System.Collections.Generic.List<Vector3>();
+        var triangles = new System.Collections.Generic.List<int>();
+        var top = Vector3.up * (thickness / 2);
         for (var index = 0; index < segments; index++)
         {
             var theta = Mathf.PI * 2 * index / segments;
             var radial = new Vector3(Mathf.Cos(theta), 0f, Mathf.Sin(theta));
-            var top = Vector3.up * (thickness / 2);
-            var vertex = 4 * index;
-            vertices[vertex] = radial * inner + top;
-            vertices[vertex + 1] = radial * outer + top;
-            vertices[vertex + 2] = radial * inner - top;
-            vertices[vertex + 3] = radial * outer - top;
+            // 0-1 top face, 2-3 bottom face, 4-5 outer wall, 6-7 inner wall.
+            vertices.AddRange(new[] { radial * inner + top, radial * outer + top, radial * inner - top, radial * outer - top,
+                radial * outer + top, radial * outer - top, radial * inner + top, radial * inner - top });
         }
 
         for (var index = 0; index < segments; index++)
         {
-            var v = 4 * index;
-            var n = 4 * ((index + 1) % segments);
-            var offset = 24 * index;
-            var faces = new[] { v, n, n+1, v, n+1, v+1, v+2, v+3, n+3, v+2, n+3, n+2,
-                v+1, n+1, n+3, v+1, n+3, v+3, v, v+2, n+2, v, n+2, n };
-            Array.Copy(faces, 0, triangles, offset, faces.Length);
+            var v = 8 * index;
+            var n = 8 * ((index + 1) % segments);
+            triangles.AddRange(new[] { v, n, n + 1, v, n + 1, v + 1, v + 2, v + 3, n + 3, v + 2, n + 3, n + 2,
+                v + 4, n + 4, n + 5, v + 4, n + 5, v + 5, v + 6, v + 7, n + 7, v + 6, n + 7, n + 6 });
         }
 
-        var mesh = new Mesh { name = name, vertices = vertices, triangles = triangles };
-        var uv = new Vector2[vertices.Length];
-        for (var i = 0; i < uv.Length; i++)
-            uv[i] = new Vector2(vertices[i].x, vertices[i].z) / (2f * outer) + Vector2.one * 0.5f;
-        mesh.uv = uv;
-        mesh.RecalculateNormals();
-        mesh.RecalculateBounds();
-        AssetDatabase.CreateAsset(mesh, path);
-        return mesh;
+        var uv = new System.Collections.Generic.List<Vector2>();
+        foreach (var vertex in vertices)
+            uv.Add(new Vector2(vertex.x, vertex.z) / (2f * outer) + Vector2.one * 0.5f);
+        return StoreMesh($"{Root}/{name}.asset", name, vertices, uv, triangles);
     }
 
     private static Canvas MakeCanvas(string name, Transform parent, Camera camera, Vector3 center, Vector2 size, float scale)

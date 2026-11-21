@@ -34,11 +34,14 @@ namespace DVR
             public Button[] rows, discButtons;
             public Button previous, next, search, back, random, eject, panelEject;
             public Button room, recenter, move, deckHeight, hide, reveal, floatingReveal, netflix, prime, discLibrary, driveLibrary;
+            public Button youtube, hotstar, category, externalPlayer;
             public Button pause, rewind, forward, quieter, louder;
-            public Text title, status, footer, screenStatus, volumeLabel, driveAccount;
+            public Text title, status, footer, screenStatus, volumeLabel, driveAccount, servicesCaption;
             public RawImage qr;
             public Image readyLight;
             public Television television;
+            public ScreenEffects screenEffects;
+            public OVRPassthroughLayer passthrough;
             public PersonalDrivePanel personal;
             public AudioSource mechanicalAudio;
         }
@@ -60,7 +63,20 @@ namespace DVR
         private Vector2 screenOffset;
         private uint handoffRequest;
 
+        // Live discs: curated channels first, then the disc's iptv-org playlist once it loads.
+        private readonly Dictionary<string, List<ChannelCatalog.Channel>> lineups = new();
+        private readonly HashSet<string> fetched = new(), playlistFailed = new();
+        private readonly List<int> view = new();
+        private string category;
+        private bool loadPlaylists = true;
+        private int surfDirection, surfFailures;
+        private uint tuneRequest;
+        private bool stickArmed = true;
+        private float screenScale = 1;
+        private PanelMotion controlsMotion, sourceMotion, restoreMotion;
+
         private Television Television => scene.television;
+        private List<ChannelCatalog.Channel> Lineup => loaded == null ? new List<ChannelCatalog.Channel>() : LineupFor(loaded);
         private bool IsPersonal => loaded?.media.Kind == ChannelCatalog.DiscKind.Personal;
         private bool IsFilm => loaded?.media.Kind is ChannelCatalog.DiscKind.OfflineFilm or ChannelCatalog.DiscKind.OnlineFilm;
         private bool IsLive => loaded != null && !IsFilm && !IsPersonal;
@@ -120,9 +136,18 @@ namespace DVR
             scene.floatingReveal.onClick.AddListener(ToggleControls);
             scene.netflix.onClick.AddListener(() => OpenService("Netflix", "https://www.netflix.com/"));
             scene.prime.onClick.AddListener(() => OpenService("Prime Video", "https://www.primevideo.com/"));
+            scene.youtube.onClick.AddListener(() => OpenService("YouTube", "https://www.youtube.com/"));
+            scene.hotstar.onClick.AddListener(() => OpenService("JioHotstar", "https://www.hotstar.com/in"));
+            scene.externalPlayer.onClick.AddListener(OpenInPlayer);
+            scene.category.onClick.AddListener(CycleCategory);
             scene.pause.onClick.AddListener(() => Television.TogglePause());
-            scene.rewind.onClick.AddListener(() => Television.SeekRelative(-10));
-            scene.forward.onClick.AddListener(() => Television.SeekRelative(10));
+            scene.rewind.onClick.AddListener(() => { if (IsLive) StepChannel(-1); else Television.SeekRelative(-10); });
+            scene.forward.onClick.AddListener(() => { if (IsLive) StepChannel(1); else Television.SeekRelative(10); });
+            controlsMotion = Motion(scene.hide.transform.parent.gameObject);
+            sourceMotion = Motion(scene.sourcePanel);
+            restoreMotion = Motion(scene.floatingReveal.transform.parent.gameObject);
+            foreach (var button in scene.station.GetComponentsInChildren<Button>(true))
+                if (!button.GetComponent<HoverScale>()) button.gameObject.AddComponent<HoverScale>();
             scene.quieter.onClick.AddListener(() => AdjustVolume(-0.1f));
             scene.louder.onClick.AddListener(() => AdjustVolume(0.1f));
             SetPlaybackControls();
@@ -147,6 +172,18 @@ namespace DVR
                 var right = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.RTouch);
                 AdjustPose(left.sqrMagnitude >= right.sqrMagnitude ? left : right);
             }
+            else if (IsLive && !showingLibrary && !AnyDiscHeld()) FlipWithThumbstick();
+
+            // Immersive theater dims the room and the screen grows or shrinks smoothly.
+            var ease = 1 - Mathf.Exp(-Time.unscaledDeltaTime * 7f);
+            var current = scene.screen.localScale.x;
+            if (!Mathf.Approximately(current, screenScale))
+            {
+                var next = Mathf.Abs(current - screenScale) < 0.002f ? screenScale : Mathf.Lerp(current, screenScale, ease);
+                scene.screen.localScale = new Vector3(next, next, 1f);
+            }
+            if (scene.passthrough != null)
+                scene.passthrough.textureOpacity = Mathf.Lerp(scene.passthrough.textureOpacity, theaterMode ? 0.15f : 1f, ease);
 
             var playing = Television.HasPicture;
             if (playing != hadPicture && controlsVisible == playing) ToggleControls();
@@ -250,17 +287,16 @@ namespace DVR
         private void PositionScreen()
         {
             var center = new Vector3(0, 0.50f, 3.02f);
-            var scale = (theaterMode ? 4f : 3f) / 1.04f;
+            screenScale = (theaterMode ? 4f : 3f) / 1.04f;
             scene.screen.localPosition = center + new Vector3(screenOffset.x, screenOffset.y, 0);
-            scene.screen.localScale = new Vector3(scale, scale, 1f);
         }
 
         private void ToggleTheater()
         {
             theaterMode = !theaterMode;
-            Label(scene.room).text = theaterMode ? "Lounge" : "Theater";
+            Label(scene.room).text = theaterMode ? "Room view" : "Immersive";
             PositionScreen();
-            Debug.Log($"[DVR] {(theaterMode ? "Theater" : "Lounge")}");
+            Debug.Log($"[DVR] {(theaterMode ? "Immersive theater" : "Room view")}");
         }
 
         private void AdjustPose(Vector2 stick)
@@ -307,10 +343,26 @@ namespace DVR
         {
             SetAdjustment(Adjustment.None);
             controlsVisible = !controlsVisible;
-            scene.hide.transform.parent.gameObject.SetActive(controlsVisible);
-            scene.sourcePanel.SetActive(controlsVisible);
-            scene.floatingReveal.transform.parent.gameObject.SetActive(!controlsVisible);
-            if (!controlsVisible) scene.screenStatus.enabled = false;
+            if (controlsVisible)
+            {
+                controlsMotion.Show();
+                sourceMotion.Show();
+                restoreMotion.Hide();
+            }
+            else
+            {
+                controlsMotion.Hide();
+                sourceMotion.Hide();
+                restoreMotion.Show();
+                scene.screenStatus.enabled = false;
+            }
+        }
+
+        private static PanelMotion Motion(GameObject panel)
+        {
+            if (!panel.GetComponent<CanvasGroup>()) panel.AddComponent<CanvasGroup>();
+            var motion = panel.GetComponent<PanelMotion>();
+            return motion ? motion : panel.AddComponent<PanelMotion>();
         }
 
         private void ToggleDiscLibrary()
@@ -348,6 +400,8 @@ namespace DVR
             handoffRequest++;
             loaded = disc;
             showingLibrary = false;
+            category = null;
+            RebuildView();
             foreach (var interaction in disc.interactions) interaction.SetActive(false);
             StartCoroutine(SeatDisc(disc));
             Feedback(disc.hand);
@@ -382,7 +436,9 @@ namespace DVR
             var disc = loaded;
             handoffRequest++;
             if (IsPersonal) scene.personal.Hide();
+            tuneRequest++;
             Television.Stop();
+            scene.screenEffects.StopTuning();
             hadPicture = false;
             loaded = null;
             showingLibrary = true;
@@ -419,8 +475,14 @@ namespace DVR
             scene.footer.text = FooterText();
             scene.title.text = browse ? "Disc library" : loaded.media.Name;
             scene.status.text = browse ? "Choose a disc with the ray, or place it in the tray."
-                : IsFilm ? "Film" : personal ? "Google Drive" : loaded.media.Channels.Count == 0 ? "No channels are available." : "Select a live channel.";
+                : IsFilm ? "Film" : personal ? "Google Drive" : LiveStatus();
+            // The status sits under the title, below the Drive badge, or above the streaming apps.
+            var statusRect = scene.status.rectTransform;
+            statusRect.anchoredPosition = new Vector2(-348, browse ? 56 : personal ? 8 : 38);
+            statusRect.sizeDelta = new Vector2(320, browse ? 48 : personal ? 60 : 84);
             scene.screenStatus.text = loaded == null ? "Insert a disc" : loaded.media.Name;
+            Label(scene.rewind).text = live ? "CH −" : "−10s";
+            Label(scene.forward).text = live ? "CH +" : "+10s";
             Label(scene.discLibrary).text = browse && loaded != null ? "Back to disc" : "Discs";
             scene.discLibrary.interactable = loaded != null;
             scene.eject.interactable = loaded != null;
@@ -432,8 +494,11 @@ namespace DVR
             scene.previous.interactable = true;
             scene.next.interactable = true;
             scene.random.gameObject.SetActive(live);
-            scene.netflix.gameObject.SetActive(personal);
-            scene.prime.gameObject.SetActive(personal);
+            scene.category.gameObject.SetActive(live);
+            foreach (var service in new[] { scene.netflix, scene.prime, scene.youtube, scene.hotstar })
+                service.gameObject.SetActive(browse);
+            scene.servicesCaption.gameObject.SetActive(browse);
+            scene.externalPlayer.gameObject.SetActive(!browse && (live || loaded.media.Kind == ChannelCatalog.DiscKind.OnlineFilm));
             scene.driveIdentity.SetActive(personal);
             scene.driveLibrary.gameObject.SetActive(personal);
             foreach (var button in scene.discButtons) button.gameObject.SetActive(browse);
@@ -446,22 +511,113 @@ namespace DVR
 
         private string FooterText() => loaded == null ? "X Recenter   ·   B / Y Controls" : $"{loaded.media.Name}  •  Loaded";
 
+        private List<ChannelCatalog.Channel> LineupFor(DiscObject disc)
+        {
+            var id = disc.media.Id;
+            if (!lineups.TryGetValue(id, out var lineup))
+            {
+                lineup = Merge(disc, loadPlaylists ? IptvPlaylist.ReadCache(id) : null);
+                lineups[id] = lineup;
+            }
+
+            var url = disc.media.PlaylistUrl;
+            if (loadPlaylists && url != null && fetched.Add(id))
+                StartCoroutine(IptvPlaylist.Fetch(id, url, text =>
+                {
+                    if (!this) return;
+                    if (text == null)
+                    {
+                        playlistFailed.Add(id);
+                        if (loaded == disc && IsLive && !showingLibrary) scene.status.text = LiveStatus();
+                        return;
+                    }
+                    var previous = LineupFor(disc);
+                    var selectedUrl = loaded == disc && selected >= 0 && selected < previous.Count ? previous[selected].Url : null;
+                    var refreshed = Merge(disc, text);
+                    lineups[id] = refreshed;
+                    if (loaded != disc) return;
+                    selected = selectedUrl == null ? -1 : refreshed.FindIndex(channel => channel.Url == selectedUrl);
+                    RebuildView();
+                    if (IsLive && !showingLibrary)
+                    {
+                        scene.status.text = LiveStatus();
+                        DisplayChannelPage();
+                    }
+                }));
+            return lineup;
+        }
+
+        private static List<ChannelCatalog.Channel> Merge(DiscObject disc, string playlist)
+        {
+            var lineup = new List<ChannelCatalog.Channel>(disc.media.Channels);
+            if (playlist == null) return lineup;
+            var curated = new HashSet<string>();
+            foreach (var channel in lineup) curated.Add(channel.Url);
+            lineup.AddRange(IptvPlaylist.Parse(playlist, curated));
+            return lineup;
+        }
+
+        private void RebuildView()
+        {
+            view.Clear();
+            if (loaded == null) return;
+            var lineup = Lineup;
+            for (var i = 0; i < lineup.Count; i++)
+                if (category == null || lineup[i].Group == category) view.Add(i);
+            if (view.Count == 0 && category != null)
+            {
+                category = null;
+                RebuildView();
+                return;
+            }
+            page = Mathf.Clamp(page, 0, Mathf.Max(0, (view.Count - 1) / scene.rows.Length));
+        }
+
+        private string LiveStatus()
+        {
+            var count = Lineup.Count;
+            if (count == 0) return "No channels are available.";
+            var onlyCurated = loadPlaylists && loaded.media.PlaylistUrl != null && count == loaded.media.Channels.Count;
+            var loading = !onlyCurated ? "" : playlistFailed.Contains(loaded.media.Id)
+                ? "\nThe online channel list is unavailable right now." : "\nLoading more channels…";
+            return $"{count} channels. CH + / CH − or the thumbstick flips like a TV.{loading}";
+        }
+
+        private void CycleCategory()
+        {
+            if (!IsLive) return;
+            var counts = new Dictionary<string, int>();
+            foreach (var channel in Lineup)
+                counts[channel.Group] = counts.TryGetValue(channel.Group, out var n) ? n + 1 : 1;
+            var groups = new List<string>(counts.Keys);
+            groups.Sort((a, b) => a == "Featured" ? -1 : b == "Featured" ? 1 : counts[b].CompareTo(counts[a]));
+            var at = category == null ? -1 : groups.IndexOf(category);
+            category = at + 1 < groups.Count ? groups[at + 1] : null;
+            page = 0;
+            RebuildView();
+            DisplayChannelPage();
+        }
+
         private void DisplayChannelPage()
         {
-            var channels = loaded.media.Channels;
+            var lineup = Lineup;
             var start = page * scene.rows.Length;
             for (var i = 0; i < scene.rows.Length; i++)
             {
-                var index = start + i;
-                if (index < channels.Count)
-                    SetRow(i, (index == selected ? "▶  " : "") + channels[index].Name);
+                var at = start + i;
+                if (at < view.Count)
+                {
+                    var index = view[at];
+                    SetRow(i, $"{(index == selected ? "▶ " : "")}{index + 1}  {lineup[index].Name}");
+                }
                 else
                     scene.rows[i].gameObject.SetActive(false);
             }
 
             scene.previous.interactable = page > 0;
-            scene.next.interactable = start + scene.rows.Length < channels.Count;
-            scene.random.interactable = channels.Count > 0;
+            scene.next.interactable = start + scene.rows.Length < view.Count;
+            scene.random.interactable = view.Count > 0;
+            Label(scene.category).text = $"{category ?? "All"} · {view.Count}";
         }
 
         private void SetRow(int index, string value)
@@ -476,7 +632,8 @@ namespace DVR
         {
             if (IsPersonal) scene.personal.Select(index);
             if (IsFilm && index == 0) PlayFilm();
-            if (IsLive) SelectChannel(page * scene.rows.Length + index);
+            var at = page * scene.rows.Length + index;
+            if (IsLive && at < view.Count) SelectChannel(view[at]);
         }
 
         private void StepPage(int direction)
@@ -487,26 +644,91 @@ namespace DVR
                 else scene.personal.Next();
             }
             if (!IsLive) return;
-            var last = Mathf.Max(0, (loaded.media.Channels.Count - 1) / scene.rows.Length);
+            var last = Mathf.Max(0, (view.Count - 1) / scene.rows.Length);
             page = Mathf.Clamp(page + direction, 0, last);
             DisplayChannelPage();
         }
 
-        private void SelectChannel(int index)
+        private void SelectChannel(int index, int direction = 0)
         {
-            if (!IsLive || index < 0 || index >= loaded.media.Channels.Count) return;
+            var lineup = Lineup;
+            if (!IsLive || index < 0 || index >= lineup.Count) return;
             selected = index;
-            page = index / scene.rows.Length;
+            surfDirection = direction;
+            if (direction == 0) surfFailures = 0;
+            var at = view.IndexOf(index);
+            if (at >= 0) page = at / scene.rows.Length;
             DisplayChannelPage();
-            var channel = loaded.media.Channels[index];
+            var channel = lineup[index];
+            var request = ++tuneRequest;
             Debug.Log($"[DVR] Selected {channel.Name}");
             hadPicture = false;
-            Television.Play(channel.Url, message => ShowPlaybackStatus(channel.Name, message));
+            scene.screenEffects.Tune();
+            scene.screenEffects.ShowBanner((index + 1).ToString(), channel.Name, $"{loaded.media.Name}  ·  {channel.Group}");
+            Television.Play(channel.Url, message => OnChannelStatus(channel.Name, request, message));
+        }
+
+        private void OnChannelStatus(string name, uint request, string message)
+        {
+            ShowPlaybackStatus(name, message);
+            if (request != tuneRequest) return;
+            if (message == "Playing") { surfFailures = 0; return; }
+            var failed = message.StartsWith("Channel unavailable", StringComparison.Ordinal)
+                || message.StartsWith("Connection timed out", StringComparison.Ordinal);
+            if (!failed) return;
+            scene.screenEffects.StopTuning();
+            // While flipping, a dead channel is skipped like a TV with no signal. Stop after a run of failures.
+            if (surfDirection != 0 && ++surfFailures <= 8) StartCoroutine(SkipDeadChannel(request, surfDirection));
+        }
+
+        private System.Collections.IEnumerator SkipDeadChannel(uint request, int direction)
+        {
+            ShowPlaybackStatus("No signal", "Skipping to the next channel…");
+            yield return new WaitForSecondsRealtime(0.8f);
+            if (request == tuneRequest && IsLive) StepChannel(direction, keepFailures: true);
+        }
+
+        private void StepChannel(int direction, bool keepFailures = false)
+        {
+            if (!IsLive || view.Count == 0) return;
+            var at = view.IndexOf(selected);
+            var next = at < 0 ? (direction > 0 ? 0 : view.Count - 1) : (at + direction + view.Count) % view.Count;
+            if (!keepFailures) surfFailures = 0;
+            SelectChannel(view[next], direction);
+        }
+
+        private void FlipWithThumbstick()
+        {
+            var left = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.LTouch).y;
+            var right = OVRInput.Get(OVRInput.Axis2D.PrimaryThumbstick, OVRInput.Controller.RTouch).y;
+            var y = Mathf.Abs(left) > Mathf.Abs(right) ? left : right;
+            if (stickArmed && Mathf.Abs(y) > 0.75f)
+            {
+                stickArmed = false;
+                StepChannel(y > 0 ? 1 : -1);
+            }
+            else if (Mathf.Abs(y) < 0.3f) stickArmed = true;
         }
 
         public void RandomChannel()
         {
-            if (IsLive) SelectChannel(ChannelCatalog.PickOther(loaded.media.Channels.Count, selected, random));
+            if (!IsLive || view.Count == 0) return;
+            SelectChannel(view[ChannelCatalog.PickOther(view.Count, view.IndexOf(selected), random)]);
+        }
+
+        private void OpenInPlayer()
+        {
+            // Public stream URLs only. Private Drive links carry a token and never leave the app.
+            string url = null;
+            if (IsLive && selected >= 0 && selected < Lineup.Count) url = Lineup[selected].Url;
+            else if (loaded?.media.Kind == ChannelCatalog.DiscKind.OnlineFilm) url = loaded.media.Url;
+            if (url == null)
+            {
+                scene.status.text = "Choose a channel first, then open it in another player.";
+                return;
+            }
+            tuneRequest++;
+            OpenService("Another player", url, "video/*");
         }
 
         private void PlayFilm()
@@ -514,6 +736,9 @@ namespace DVR
             if (!IsFilm) return;
             var film = loaded.media;
             hadPicture = false;
+            tuneRequest++;
+            scene.screenEffects.Tune();
+            scene.screenEffects.ShowBanner("▶", film.Name, film.Kind == ChannelCatalog.DiscKind.OfflineFilm ? "On this disc" : "Streaming film");
             if (film.Kind == ChannelCatalog.DiscKind.OfflineFilm)
                 Television.PlayDemo(message => ShowPlaybackStatus(film.Name, message));
             else
@@ -537,13 +762,14 @@ namespace DVR
         private void SetPlaybackControls()
         {
             var movie = (IsFilm || IsPersonal) && Television.HasPicture;
-            if (scene.pause.interactable == movie) return;
+            var flip = IsLive && view.Count > 0;
             scene.pause.interactable = movie;
-            scene.rewind.interactable = movie;
-            scene.forward.interactable = movie;
+            scene.rewind.interactable = movie || flip;
+            scene.forward.interactable = movie || flip;
         }
 
-        private void OpenService(string label, string url)
+        // A mime type turns the request into an Android chooser of installed video players.
+        private void OpenService(string label, string url, string mime = null)
         {
             Television.Stop();
             hadPicture = false;
@@ -567,7 +793,14 @@ namespace DVR
                         using var uriClass = new AndroidJavaClass("android.net.Uri");
                         using var uri = uriClass.CallStatic<AndroidJavaObject>("parse", url);
                         using var intent = new AndroidJavaObject("android.content.Intent", "android.intent.action.VIEW", uri);
-                        app.Call("startActivity", intent);
+                        if (mime == null) app.Call("startActivity", intent);
+                        else
+                        {
+                            intent.Call<AndroidJavaObject>("setDataAndType", uri, mime)?.Dispose();
+                            using var intentClass = new AndroidJavaClass("android.content.Intent");
+                            using var chooser = intentClass.CallStatic<AndroidJavaObject>("createChooser", intent, "Open with");
+                            app.Call("startActivity", chooser);
+                        }
                         result = "Continue in the browser or provider app. Return to DVR when finished.";
                         Debug.Log($"[DVR] {label} handoff accepted by Android");
                     }

@@ -21,7 +21,11 @@ DVR requests live video directly from publisher or distributor servers for priva
 
 The NIC masters link to their media playlists with scheme-relative URLs. DVR uses those media playlists directly over HTTPS after Android MediaPlayer failed to load the variants selected from the master. The sports discs similarly use publisher-listed 720p media playlists so playback starts at 720p.
 
-## Desktop verification · 19 November 2026
+## Online channel lists
+
+The three live discs also load public playlists from the [iptv-org](https://github.com/iptv-org/iptv) project at runtime: Live Sports loads [categories/sports.m3u](https://iptv-org.github.io/iptv/categories/sports.m3u), Indian TV loads [countries/in.m3u](https://iptv-org.github.io/iptv/countries/in.m3u) and World News loads [categories/news.m3u](https://iptv-org.github.io/iptv/categories/news.m3u). iptv-org collects stream links that are publicly available on the internet and does not host video. It does not vet broadcaster permission for each entry and removes links on request. Unlike the curated channels above, these entries were not individually checked for this project. DVR keeps only HTTPS entries that need no custom headers, lists the curated channels first and caches the last downloaded list on the headset. Availability, geo-blocking and programming belong to each publisher. Channels that fail are skipped while flipping.
+
+ · 19 November 2026
 
 - Big Buck Bunny is 596.462 seconds, H.264 Main at 1280 × 720 with two-channel AAC LC. FFmpeg decoded both tracks in full. The bundled MP4 is 74,809,624 bytes with SHA-256 `8C9371A7A64B765B681517978FAF33E33E31942FBDE7A088D2551B564BBC741D`.
 - The exact Sita Sings the Blues stream returned 848 × 480 H.264 Constrained Baseline video and two-channel AAC LC. FFmpeg decoded audio and video at 0:00, 43:20 and 81:20.

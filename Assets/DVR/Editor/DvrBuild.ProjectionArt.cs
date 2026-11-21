@@ -38,12 +38,9 @@ public static partial class DvrBuild
         return material;
     }
 
-    private static Transform Profile(Transform parent, string name, Vector3 center, Vector3 scale, Material material)
-    {
-        var shape = MeshAt(parent, name, center, BeveledProfile(), material);
-        shape.localScale = scale;
-        return shape;
-    }
+    // Each size gets its own mesh so bevels stay a true millimetre radius instead of stretching with scale.
+    private static Transform Profile(Transform parent, string name, Vector3 center, Vector3 size, Material material) =>
+        MeshAt(parent, name, center, BeveledBox(size), material);
 
     private static Transform MeshAt(Transform parent, string name, Vector3 center, Mesh mesh, Material material)
     {
@@ -56,43 +53,52 @@ public static partial class DvrBuild
         return shape;
     }
 
-    private static Mesh BeveledProfile()
+    // Rounded rectangle in XY extruded along Z with a small chamfer at both ends. Sizes are metres.
+    private static Mesh BeveledBox(Vector3 size)
     {
-        var path = AssetPath("Beveled profiles", "asset");
-        var cached = AssetDatabase.LoadAssetAtPath<Mesh>(path);
-        if (cached != null) return cached;
+        var mm = Vector3Int.RoundToInt(size * 1000);
+        var name = $"Profile {mm.x}x{mm.y}x{mm.z}";
+        var half = size / 2;
+        var radius = Mathf.Min(0.25f * Mathf.Min(size.x, size.y), 0.012f);
+        var chamfer = Mathf.Min(0.4f * radius, 0.3f * half.z);
 
         var vertices = new List<Vector3>();
         var uv = new List<Vector2>();
         var triangles = new List<int>();
         const int cornerSamples = 6;
-        const int ringCount = 4;
         const int sides = 4 * cornerSamples;
-        for (var ring = 0; ring < ringCount; ring++)
+
+        // Rings: front cap outline, front wall, rear wall, rear cap outline. Caps get their own copies below.
+        void Ring(float z, float inset)
         {
-            var cap = ring == 0 || ring == ringCount - 1;
-            var radius = cap ? 0.055f : 0.090f;
-            var extent = cap ? 0.465f : 0.5f;
-            var z = (ring < 2 ? -1 : 1) * (cap ? 0.5f : 0.365f);
+            var perimeter = 0f;
+            var previous = Vector2.zero;
             for (var corner = 0; corner < 4; corner++)
             {
                 var angle = corner * Mathf.PI / 2;
                 var midpoint = angle + Mathf.PI / 4;
-                var origin = new Vector2(Mathf.Sign(Mathf.Cos(midpoint)), Mathf.Sign(Mathf.Sin(midpoint))) * (extent - radius);
+                var sign = new Vector2(Mathf.Sign(Mathf.Cos(midpoint)), Mathf.Sign(Mathf.Sin(midpoint)));
+                var origin = Vector2.Scale(sign, new Vector2(half.x - radius, half.y - radius));
                 for (var sample = 0; sample < cornerSamples; sample++)
                 {
                     var a = angle + Mathf.PI / 2 * sample / (cornerSamples - 1);
-                    var point = origin + radius * new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                    var point = origin + (radius - inset) * new Vector2(Mathf.Cos(a), Mathf.Sin(a));
+                    if (vertices.Count % sides != 0) perimeter += Vector2.Distance(previous, point);
+                    previous = point;
                     vertices.Add(new Vector3(point.x, point.y, z));
-                    uv.Add(point + Vector2.one * 0.5f);
+                    uv.Add(new Vector2(perimeter, z + half.z));
                 }
             }
         }
 
+        Ring(-half.z, chamfer);
+        Ring(-half.z + chamfer, 0);
+        Ring(half.z - chamfer, 0);
+        Ring(half.z, chamfer);
         for (var i = 0; i < sides; i++)
         {
             var next = (i + 1) % sides;
-            for (var ring = 0; ring < ringCount - 1; ring++)
+            for (var ring = 0; ring < 3; ring++)
             {
                 var a = ring * sides + i;
                 var b = ring * sides + next;
@@ -100,20 +106,40 @@ public static partial class DvrBuild
             }
         }
 
-        for (var i = 1; i < sides - 1; i++)
+        foreach (var ring in new[] { 0, 3 })
         {
-            triangles.AddRange(new[] { 0, i + 1, i });
-            var rear = (ringCount - 1) * sides;
-            triangles.AddRange(new[] { rear, rear + i, rear + i + 1 });
+            var start = vertices.Count;
+            for (var i = 0; i < sides; i++)
+            {
+                var point = vertices[ring * sides + i];
+                vertices.Add(point);
+                uv.Add(new Vector2(point.x + half.x, point.y + half.y));
+            }
+            for (var i = 1; i < sides - 1; i++)
+                triangles.AddRange(ring == 0
+                    ? new[] { start, start + i + 1, start + i }
+                    : new[] { start, start + i, start + i + 1 });
         }
 
-        var mesh = new Mesh { name = "Beveled profiles" };
+        return StoreMesh(AssetPath(name, "asset"), name, vertices, uv, triangles);
+    }
+
+    // Rewrites an existing mesh asset in place so scene references and GUIDs survive a rebuild.
+    private static Mesh StoreMesh(string path, string name, List<Vector3> vertices, List<Vector2> uv, List<int> triangles)
+    {
+        var mesh = AssetDatabase.LoadAssetAtPath<Mesh>(path);
+        var created = mesh == null;
+        if (created) mesh = new Mesh();
+        mesh.Clear();
+        mesh.name = name;
         mesh.SetVertices(vertices);
         mesh.SetUVs(0, uv);
         mesh.SetTriangles(triangles, 0);
         mesh.RecalculateNormals();
+        mesh.RecalculateTangents();
         mesh.RecalculateBounds();
-        AssetDatabase.CreateAsset(mesh, path);
+        if (created) AssetDatabase.CreateAsset(mesh, path);
+        else EditorUtility.SetDirty(mesh);
         return mesh;
     }
 
@@ -127,7 +153,7 @@ public static partial class DvrBuild
         return new Color(value, value * 0.91f, value * 0.80f);
     });
 
-    private static Texture2D DiscArt(string id) => DrawTexture("Artwork " + id, 256, 256, (u, v) =>
+    private static Texture2D DiscArt(string id) => DrawTexture("Artwork " + id, 512, 512, (u, v) =>
     {
         var x = 2 * u - 1;
         var y = 2 * v - 1;
@@ -216,6 +242,21 @@ public static partial class DvrBuild
         return color * (0.96f + 0.07f * Mathf.PerlinNoise(u * 142, v * 129));
     });
 
+    // Analog-TV snow. Point filtering keeps the grain crisp when ScreenEffects scrolls it.
+    private static Texture2D StaticNoise()
+    {
+        var texture = DrawTexture("Static noise", 256, 160, (u, v) =>
+        {
+            var n = Mathf.Repeat(Mathf.Sin(u * 12.9898f * 256 + v * 78.233f * 160) * 43758.5453f, 1);
+            var scan = 0.85f + 0.15f * Mathf.Sin(v * 160 * Mathf.PI);
+            var value = Mathf.Pow(n, 1.4f) * scan;
+            return new Color(value, value, value * 1.04f, 1);
+        });
+        texture.filterMode = FilterMode.Point;
+        EditorUtility.SetDirty(texture);
+        return texture;
+    }
+
     private static bool Disk(float x, float y, float r) => x * x + y * y < r * r;
 
     private static bool Ellipse(float x, float y, float rx, float ry) => Disk(x / rx, y / ry, 1f);
@@ -223,10 +264,10 @@ public static partial class DvrBuild
     private static Texture2D DrawTexture(string name, int width, int height, Func<float, float, Color> pixel)
     {
         var path = AssetPath(name, "asset");
-        var cached = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
-        if (cached != null) return cached;
-
-        var texture = new Texture2D(width, height, TextureFormat.RGBA32, true) { name = name };
+        var texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+        var created = texture == null;
+        if (created) texture = new Texture2D(width, height, TextureFormat.RGBA32, true) { name = name };
+        else texture.Reinitialize(width, height, TextureFormat.RGBA32, true);
         var colors = new Color32[width * height];
         for (var y = 0; y < height; y++)
             for (var x = 0; x < width; x++)
@@ -235,8 +276,53 @@ public static partial class DvrBuild
         texture.Apply();
         texture.wrapMode = TextureWrapMode.Repeat;
         texture.filterMode = FilterMode.Trilinear;
-        AssetDatabase.CreateAsset(texture, path);
+        texture.anisoLevel = 4;
+        if (created) AssetDatabase.CreateAsset(texture, path);
+        else EditorUtility.SetDirty(texture);
         return texture;
+    }
+
+    // Passthrough gives Standard metals nothing to reflect, so bronze and polycarbonate read as flat brown.
+    // A small warm studio gradient restores their highlights without a skybox or a reflection probe bake.
+    private static Cubemap StudioReflection()
+    {
+        const int size = 32;
+        var path = AssetPath("Studio reflection", "cubemap");
+        var cube = AssetDatabase.LoadAssetAtPath<Cubemap>(path);
+        var created = cube == null;
+        if (created) cube = new Cubemap(size, TextureFormat.RGBA32, true) { name = "Studio reflection" };
+        var floor = Hex(0x1A1512);
+        var horizon = Hex(0x5E5550);
+        var ceiling = Hex(0xE8DCCB);
+        for (var face = 0; face < 6; face++)
+        {
+            var colors = new Color[size * size];
+            for (var y = 0; y < size; y++)
+                for (var x = 0; x < size; x++)
+                {
+                    var s = 2f * (x + 0.5f) / size - 1;
+                    var t = 2f * (y + 0.5f) / size - 1;
+                    var direction = ((CubemapFace)face switch
+                    {
+                        CubemapFace.PositiveX => new Vector3(1, -t, -s),
+                        CubemapFace.NegativeX => new Vector3(-1, -t, s),
+                        CubemapFace.PositiveY => new Vector3(s, 1, t),
+                        CubemapFace.NegativeY => new Vector3(s, -1, -t),
+                        CubemapFace.PositiveZ => new Vector3(s, -t, 1),
+                        _ => new Vector3(-s, -t, -1)
+                    }).normalized;
+                    var up = direction.y;
+                    var color = up > 0 ? Color.Lerp(horizon, ceiling, Mathf.Pow(up, 0.7f)) : Color.Lerp(horizon, floor, Mathf.Sqrt(-up));
+                    // Soft key from the screen side picks out bevel edges facing the viewer.
+                    color += Hex(0x40372C) * Mathf.Pow(Mathf.Max(0, direction.z), 6);
+                    colors[y * size + x] = color;
+                }
+            cube.SetPixels(colors, (CubemapFace)face);
+        }
+        cube.Apply(true);
+        if (created) AssetDatabase.CreateAsset(cube, path);
+        else EditorUtility.SetDirty(cube);
+        return cube;
     }
 
     private static AudioClip MechanicalClick()

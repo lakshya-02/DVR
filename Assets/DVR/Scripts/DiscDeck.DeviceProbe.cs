@@ -93,6 +93,8 @@ namespace DVR
 
         private IEnumerator DeviceProbe(bool capture)
         {
+            // Probe results must not depend on which public playlist channels are online today.
+            loadPlaylists = false;
             yield return Until(() => placed, 45);
             if (!ProbeCheck(placed, "head tracking and projection room placement")) yield break;
             yield return Until(OVRManager.IsInsightPassthroughInitialized, 6);
@@ -161,9 +163,12 @@ namespace DVR
 
             yield return ReleaseOnTray(personal);
             ProbeCheck(IsPersonal && !Television.HasPicture && !string.IsNullOrWhiteSpace(scene.status.text) && scene.title.text.Contains("Personal")
-                && scene.netflix.gameObject.activeInHierarchy && scene.prime.gameObject.activeInHierarchy,
-                "personal library showed Drive status and official Netflix and Prime Video buttons");
+                && !scene.netflix.gameObject.activeInHierarchy,
+                "personal library showed Drive status without overlapping service buttons");
             Eject();
+            ProbeCheck(Array.TrueForAll(new[] { scene.netflix, scene.prime, scene.youtube, scene.hotstar },
+                    service => service.gameObject.activeInHierarchy),
+                "disc library offered Netflix, Prime Video, YouTube and JioHotstar");
 
             yield return ReleaseOnTray(offline);
             yield return CheckFrames(offline.media.Name + " offline");
@@ -187,9 +192,11 @@ namespace DVR
             var loungeScale = scene.screen.localScale;
             if (!controlsVisible) scene.reveal.onClick.Invoke();
             scene.room.onClick.Invoke();
+            yield return Until(() => scene.screen.localScale.x > loungeScale.x * 1.25f, 3);
             ProbeCheck(theaterMode && OVRManager.IsInsightPassthroughInitialized()
                 && scene.screen.localScale.x > loungeScale.x && Television.HasPicture, "theater enlarged the picture and kept passthrough and playback");
             scene.hide.onClick.Invoke();
+            yield return new WaitForSecondsRealtime(0.45f);
             ProbeCheck(!scene.sourcePanel.activeSelf && !scene.hide.gameObject.activeInHierarchy, "hide dismissed browsing and playback controls");
             scene.reveal.onClick.Invoke();
             ProbeCheck(scene.sourcePanel.activeSelf, "show restored controls");
