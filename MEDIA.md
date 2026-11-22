@@ -41,6 +41,10 @@ Atkinson Hyperlegible Regular and Bold by the Braille Institute of America are b
 
 Anton Regular by The Anton Project Authors is bundled under the SIL Open Font License 1.1 (`Assets/DVR/Typography/Anton-OFL.txt`). [Font source](https://github.com/google/fonts/tree/main/ofl/anton). Names in other scripts fall back to the headset's own Noto fonts at runtime; none are bundled.
 
+## AI depth
+
+3D AI uses **Depth Anything V2 Small** (Lihe Yang et al.), the fp16 ONNX export from [onnx-community/depth-anything-v2-small](https://huggingface.co/onnx-community/depth-anything-v2-small), Apache-2.0, bundled unchanged as `Assets/DVR/Models/DepthAnythingV2Small.onnx` (SHA-256 `2DF6223F206B5164E21F664ACE61DABEB9BB6A49B8B5A3E00510B4807D0F5B04`). The Base and Large variants are licensed for non-commercial use only and are not used. Inference runs on the headset through Unity Inference Engine 2.6.1; no frames leave the device.
+
 ## Audio
 
 Room speakers use the Meta XR Audio SDK (`com.meta.xr.sdk.audio` 209.0.0) for HRTF spatialisation and room acoustics, under the Meta Platform Technologies SDK licence. Playback uses AndroidX Media3 1.11.1 (Apache-2.0).

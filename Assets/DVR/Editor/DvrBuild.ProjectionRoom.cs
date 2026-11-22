@@ -39,14 +39,20 @@ public static partial class DvrBuild
         links.screen = screen;
         var shell = Finish("Black lacquer", 0x212020, 0.19f, 0.27f);
         var brass = Finish("Brushed bronze", 0x9D714A, 0.42f, 0.37f);
-        Profile(screen, "Slim screen frame", new Vector3(0, 0, 0.012f), new Vector3(1.055f, 0.601f, 0.029f), shell);
-        Profile(screen, "Bronze surround", new Vector3(0, 0, -0.003f), new Vector3(1.057f, 0.602f, 0.015f), brass);
-        Profile(screen, "Light absorbing border", new Vector3(0, 0, -0.009f), new Vector3(1.052f, 0.597f, 0.009f), shell);
+        var frame = new[]
+        {
+            Profile(screen, "Slim screen frame", new Vector3(0, 0, 0.012f), new Vector3(1.055f, 0.601f, 0.029f), shell),
+            Profile(screen, "Bronze surround", new Vector3(0, 0, -0.003f), new Vector3(1.057f, 0.602f, 0.015f), brass),
+            Profile(screen, "Light absorbing border", new Vector3(0, 0, -0.009f), new Vector3(1.052f, 0.597f, 0.009f), shell),
+        };
+        // The picture is a real mesh so it can curve and carry AI depth; overlays stay on the canvas in front.
+        var surfaceObject = Place("Projection surface", screen, new Vector3(0, 0, -0.012f));
+        surfaceObject.gameObject.AddComponent<MeshFilter>();
+        surfaceObject.gameObject.AddComponent<MeshRenderer>().sharedMaterial = ScreenMaterial();
+        var picture = surfaceObject.gameObject.AddComponent<ScreenSurface>();
         var display = MakeCanvas("Display", screen, camera, new Vector3(0, 0, -0.014f), new Vector2(1040, 585), 0.001f);
-        ImageAt(display.transform, "Screen black", 0, 0, 1040, 585, Hex(0x100E0D));
-        var picture = Ui<RawImage>(display.transform, "Picture", 0, 0, 1040, 585);
-        picture.raycastTarget = false;
-        picture.enabled = false;
+        picture.Configure(Array.ConvertAll(frame, part => (Renderer)part.GetComponent<MeshRenderer>()), display.transform);
+        links.surface = picture;
         var snow = Ui<RawImage>(display.transform, "Tuning static", 0, 0, 1040, 585);
         snow.texture = StaticNoise();
         snow.raycastTarget = false;
@@ -72,7 +78,7 @@ public static partial class DvrBuild
         links.screenEffects = screen.gameObject.AddComponent<ScreenEffects>();
         var fx = new SerializedObject(links.screenEffects);
         Set(fx, "television", links.television);
-        Set(fx, "picture", picture.rectTransform);
+        Set(fx, "picture", picture.transform);
         Set(fx, "staticNoise", snow);
         Set(fx, "powerLine", line);
         Set(fx, "banner", banner);
@@ -80,6 +86,26 @@ public static partial class DvrBuild
         Set(fx, "bannerName", name);
         Set(fx, "bannerDetail", detail);
         fx.ApplyModifiedPropertiesWithoutUndo();
+
+        links.depth = screen.gameObject.AddComponent<DepthEstimator>();
+        var model = AssetDatabase.LoadAssetAtPath<Unity.InferenceEngine.ModelAsset>(Root + "/Models/DepthAnythingV2Small.onnx");
+        if (model == null) throw new InvalidOperationException("Depth Anything V2 Small did not import as a model.");
+        links.depth.Configure(model, picture, AssetDatabase.LoadAssetAtPath<Shader>(Root + "/EditorSupport/DepthBlend.shader"),
+            AssetDatabase.LoadAssetAtPath<Shader>(Root + "/EditorSupport/DepthPrep.shader"));
+    }
+
+    private static Material ScreenMaterial()
+    {
+        var path = AssetPath("Projection screen", "mat");
+        var material = AssetDatabase.LoadAssetAtPath<Material>(path);
+        if (material == null)
+        {
+            var shader = AssetDatabase.LoadAssetAtPath<Shader>(Root + "/EditorSupport/Screen.shader");
+            if (shader == null) throw new InvalidOperationException("Missing DVR/Screen shader.");
+            material = new Material(shader) { name = "Projection screen" };
+            AssetDatabase.CreateAsset(material, path);
+        }
+        return material;
     }
 
     private static void MakeConsole(Transform station, Camera camera, DiscDeck.SceneLinks links)
@@ -267,13 +293,15 @@ public static partial class DvrBuild
         var t = controls.transform;
         const float top = 34, bottom = -36, tall = 54, low = 52, left = -528 + Pad;
         Row(left,
-            ((c, w) => links.discLibrary = MakeButton(t, "Discs", c, top, w, tall), 110),
-            ((c, w) => links.room = MakeButton(t, "Immersive", c, top, w, tall), 140),
-            ((c, w) => links.recenter = MakeButton(t, "Recenter", c, top, w, tall), 132),
-            ((c, w) => links.move = MakeButton(t, "Screen position", c, top, w, tall), 186),
-            ((c, w) => links.deckHeight = MakeButton(t, "Deck height", c, top, w, tall), 150),
-            ((c, w) => links.hide = MakeButton(t, "Hide", c, top, w, tall), 96),
-            ((c, w) => links.panelEject = MakeButton(t, "Eject", c, top, w, tall), 134));
+            ((c, w) => links.discLibrary = MakeButton(t, "Discs", c, top, w, tall), 92),
+            ((c, w) => links.room = MakeButton(t, "Immersive", c, top, w, tall), 122),
+            ((c, w) => links.curve = MakeButton(t, "Flat", c, top, w, tall), 96),
+            ((c, w) => links.stereo = MakeButton(t, "3D off", c, top, w, tall), 96),
+            ((c, w) => links.recenter = MakeButton(t, "Recenter", c, top, w, tall), 108),
+            ((c, w) => links.move = MakeButton(t, "Move screen", c, top, w, tall), 124),
+            ((c, w) => links.deckHeight = MakeButton(t, "Deck height", c, top, w, tall), 118),
+            ((c, w) => links.hide = MakeButton(t, "Hide", c, top, w, tall), 76),
+            ((c, w) => links.panelEject = MakeButton(t, "Eject", c, top, w, tall), 96));
         StyleEject(links.panelEject);
         Row(left,
             ((c, w) => links.footer = Label(t, "Pick a disc with the ray or place it on the tray.", c, bottom, w, 60, 17, Muted, TextAnchor.MiddleLeft), 246),

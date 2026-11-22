@@ -35,7 +35,7 @@ namespace DVR
             public Button[] rows, discButtons;
             public Button previous, next, search, back, random, eject, panelEject;
             public Button room, recenter, move, deckHeight, hide, reveal, floatingReveal, netflix, prime, discLibrary, driveLibrary;
-            public Button youtube, hotstar, category, externalPlayer, sound;
+            public Button youtube, hotstar, category, externalPlayer, sound, curve, stereo;
             public Button pause, rewind, forward, quieter, louder;
             public TMP_Text title, status, footer, screenStatus, volumeLabel, driveAccount, servicesCaption;
             public RawImage qr;
@@ -44,6 +44,8 @@ namespace DVR
             public ScreenEffects screenEffects;
             public OVRPassthroughLayer passthrough;
             public SpeakerRig speakers;
+            public ScreenSurface surface;
+            public DepthEstimator depth;
             public MetaXRAudioRoomAcousticProperties acoustics;
             public PersonalDrivePanel personal;
             public AudioSource mechanicalAudio;
@@ -159,6 +161,10 @@ namespace DVR
             foreach (var text in scene.station.GetComponentsInChildren<TMP_Text>(true)) fonts.Add(text.font);
             SystemFontFallback.Apply(fonts);
             ApplyAcoustics();
+            scene.curve.onClick.AddListener(() => Label(scene.curve).text = scene.surface.CycleCurve().ToString());
+            Label(scene.curve).text = scene.surface.Shape.ToString();
+            scene.stereo.onClick.AddListener(() => ApplyStereo((StereoMode)(((int)stereoMode + 1) % 4)));
+            ApplyStereo((StereoMode)Mathf.Clamp(PlayerPrefs.GetInt("dvr.screen.stereo", 0), 0, 3), quiet: true);
             controlsMotion = Motion(scene.hide.transform.parent.gameObject);
             sourceMotion = Motion(scene.sourcePanel);
             restoreMotion = Motion(scene.floatingReveal.transform.parent.gameObject);
@@ -196,7 +202,8 @@ namespace DVR
             if (!Mathf.Approximately(current, screenScale))
             {
                 var next = Mathf.Abs(current - screenScale) < 0.002f ? screenScale : Mathf.Lerp(current, screenScale, ease);
-                scene.screen.localScale = new Vector3(next, next, 1f);
+                // Uniform scale keeps the curve's shape and the depth relief true at every size.
+                scene.screen.localScale = new Vector3(next, next, next);
             }
             if (scene.passthrough != null)
                 scene.passthrough.textureOpacity = Mathf.Lerp(scene.passthrough.textureOpacity, theaterMode ? 0.15f : 1f, ease);
@@ -346,7 +353,7 @@ namespace DVR
         private void SetAdjustment(Adjustment target)
         {
             adjustment = adjustment == target ? Adjustment.None : target;
-            Label(scene.move).text = adjustment == Adjustment.Screen ? "Done moving" : "Screen position";
+            Label(scene.move).text = adjustment == Adjustment.Screen ? "Done moving" : "Move screen";
             Label(scene.deckHeight).text = adjustment == Adjustment.Deck ? "Done adjusting" : "Deck height";
             scene.footer.text = adjustment switch
             {
@@ -400,6 +407,38 @@ namespace DVR
                 room.ceilingMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.GypsumBoard;
                 room.clutterFactor = 0.55f;
             }
+        }
+
+        private enum StereoMode { Off, AiDepth, SideBySide, TopBottom }
+        private StereoMode stereoMode;
+
+        // 3D: AI depth turns any flat picture into per-eye parallax; SBS and top-bottom play real 3D files.
+        private void ApplyStereo(StereoMode mode, bool quiet = false)
+        {
+            stereoMode = mode;
+            PlayerPrefs.SetInt("dvr.screen.stereo", (int)mode);
+            scene.surface.SetLayout(mode switch
+            {
+                StereoMode.SideBySide => ScreenSurface.Layout.SideBySide,
+                StereoMode.TopBottom => ScreenSurface.Layout.TopBottom,
+                _ => ScreenSurface.Layout.Mono,
+            });
+            scene.depth.SetActive(mode == StereoMode.AiDepth);
+            Label(scene.stereo).text = mode switch
+            {
+                StereoMode.AiDepth => scene.depth.Active ? "3D AI" : "3D n/a",
+                StereoMode.SideBySide => "3D SBS",
+                StereoMode.TopBottom => "3D TB",
+                _ => "3D off",
+            };
+            if (quiet) return;
+            scene.footer.text = mode switch
+            {
+                StereoMode.AiDepth => scene.depth.Active ? "AI depth: the picture gains real depth for each eye." : "AI depth is unavailable on this headset.",
+                StereoMode.SideBySide => "For 3D files with left and right eye side by side.",
+                StereoMode.TopBottom => "For 3D files with left eye on top, right eye below.",
+                _ => "3D off.",
+            };
         }
 
         private static PanelMotion Motion(GameObject panel)

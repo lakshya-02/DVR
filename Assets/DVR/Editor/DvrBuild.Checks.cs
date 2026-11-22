@@ -89,6 +89,43 @@ public static partial class DvrBuild
         Debug.Log($"[DVR] Audio bridge checks passed at {rate} Hz");
     }
 
+    // Run with: unity run . -- -executeMethod DvrBuild.CheckDepthModel
+    [MenuItem("DVR/Check depth model")]
+    public static void CheckDepthModel()
+    {
+        var asset = AssetDatabase.LoadAssetAtPath<Unity.InferenceEngine.ModelAsset>(Root + "/Models/DepthAnythingV2Small.onnx");
+        Expect(asset != null, "Depth Anything V2 Small imported as a model");
+        var image = AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "/ProjectionArt/Artwork offline.asset");
+        using var worker = new Unity.InferenceEngine.Worker(DepthEstimator.Network(asset), Unity.InferenceEngine.BackendType.CPU);
+        using var normaliser = new Unity.InferenceEngine.Worker(DepthEstimator.Normaliser(), Unity.InferenceEngine.BackendType.CPU);
+        using var input = new Unity.InferenceEngine.Tensor<float>(
+            new Unity.InferenceEngine.TensorShape(1, 3, DepthEstimator.Height, DepthEstimator.Width));
+        var prepared = new RenderTexture(DepthEstimator.Width, DepthEstimator.Height, 0, RenderTextureFormat.ARGBHalf);
+        var prep = new Material(AssetDatabase.LoadAssetAtPath<Shader>(Root + "/EditorSupport/DepthPrep.shader"));
+        DepthEstimator.Prepare(image, prepared, prep);
+        Unity.InferenceEngine.TextureConverter.ToTensor(prepared, input);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        worker.Schedule(input);
+        normaliser.Schedule(worker.PeekOutput());
+        using var output = (normaliser.PeekOutput() as Unity.InferenceEngine.Tensor<float>).ReadbackAndClone();
+        prepared.Release();
+        watch.Stop();
+        Expect(output.shape == new Unity.InferenceEngine.TensorShape(1, 1, DepthEstimator.Height, DepthEstimator.Width),
+            $"output shape {output.shape}");
+        var values = output.DownloadToArray();
+        float min = float.MaxValue, max = float.MinValue, sum = 0, square = 0;
+        foreach (var v in values)
+        {
+            Expect(!float.IsNaN(v) && !float.IsInfinity(v), "depth values are finite");
+            min = Mathf.Min(min, v); max = Mathf.Max(max, v); sum += v; square += v * v;
+        }
+        var mean = sum / values.Length;
+        var spread = Mathf.Sqrt(Mathf.Max(0, square / values.Length - mean * mean));
+        Expect(min < 0.02f && max > 0.95f, $"normalised to 0..1 (min {min:0.000}, max {max:0.000})");
+        Expect(spread > 0.05f, $"depth varies across the picture (spread {spread:0.000})");
+        Debug.Log($"[DVR] Depth model checks passed: spread {spread:0.000}, CPU inference {watch.ElapsedMilliseconds} ms");
+    }
+
     private static void Expect(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException("DVR check failed: " + message);

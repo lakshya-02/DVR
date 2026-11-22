@@ -9,6 +9,7 @@ EditorBuildSettings:
     path: Assets/DVR/DVR.unity
     guid: 6d50753d81fb2824b9cbeeedf296991c
   m_configObjects:
+    com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 5a85f410467b9574cb2dd15e695dd940, type: 2}
     com.unity.xr.openxr.settings4: {fileID: 11400000, guid: cdb3c9198b809c340a5b231c5998e8b8, type: 2}
   m_UseUCBPForAssetBundles: 0

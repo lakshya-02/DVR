@@ -6,8 +6,16 @@ Implementation revision: branch `premium-pass`, M1 (playback engine, speakers an
 
 | Edition | Private Drive connection | APK size | SHA-256 |
 | --- | --- | ---: | --- |
-| Installed wired pilot | Trusted development headset and PC, USB | 177,177,175 | `BC27151B0CFEA04918994951B778405E086DDC69627DA88DCF7788A10763BD22` |
+| Installed wired pilot | Trusted development headset and PC, USB | 235,336,779 | `DD631EDA1016D1E627236FAEE3607682E1B3B55FC9AED198639CB4808F54FA7A` |
 | Default Android build (not rebuilt after the asset pass) | Requires a configured HTTPS companion for Drive | 130,395,997 | `5F837C6E26ACD57A610E14B470E132273FB77034041CF6B2C4C7D763FDB29AE4` |
+
+## Premium pass M2a: curved screen and 3D video, 22 November 2026
+
+- [x] The picture is a generated mesh (`ScreenSurface`, `DVR/Screen` shader) instead of a UI image. **Curve** cycles Flat, Curved (45 degree arc) and Wrap (110 degrees) with an animated change; the flat bezel hides when curved and the overlay canvas moves forward with the sag. The screen now scales uniformly so curve and depth stay true in Immersive.
+- [x] **3D** cycles Off, AI depth, side-by-side and top-bottom. AI depth runs Depth Anything V2 Small (fp16 ONNX, Apache-2.0) through Unity Inference Engine 2.6.1 on GPU compute at 280x154: an ImageNet-normalising blit, the network, then a separate range normaliser (fusing them crashes the Inference Engine 2.6 graph optimiser), temporal blending and mip blur. The screen vertex shader displaces toward the viewer, so each eye gets real parallax. SBS and top-bottom pick each eye's half with `unity_StereoEyeIndex`.
+- [x] A fixed 60 layers per frame dropped Quest 3 to about 10 FPS with a 576 ms stall. An adaptive layer budget plus sustained-high CPU/GPU levels while AI depth runs now hold **72 FPS** in steady state (13 estimates in 15 s). The first ~3 s after enabling dip to 42-58 FPS while kernels compile.
+- [x] `DvrBuild.CheckDepthModel` runs the graph on CPU over disc artwork (normalised 0..1, spread 0.12, 155 ms). Full probe: 54 passes, 0 failures. Display probe (`dvr_preview=offline`, `dvr_display=true`, about 1.5 min): curve sag, AI estimates and average FPS.
+- [ ] Wearer: comfort at the default 0.18 m relief, faces and text under AI depth, Wrap at seated distance, a real SBS file from Drive.
 
 ## Premium pass M1: playback engine and room speakers, 22 November 2026
 
@@ -61,6 +69,7 @@ The wearer approved the DVD models, cinema picture and playback quality. Their t
 
 ## Resume here
 
+0. **Wearer 3D check.** Curve, 3D AI on Big Buck Bunny and a live channel, an SBS file. Then M2b Ambilight, and hide the AI warm-up behind disc loading.
 0. **Wearer listen.** Lip-sync on Red Bull TV, moving speakers, 5.1 and Headphones, Immersive reverb. Then M2: curved screen, AI 2D-to-3D video and SBS files, Ambilight (plan file).
 0. **TV check.** Load Indian TV, flip with the thumbstick and CH + / CH -, cycle categories, and try Open in another player with VLC installed. Rerun `Start-WiredPilot.ps1` after every Unity build before using Personal.
 0. **Asset pass review.** Wear the headset and check the new fascia layout, disc shading and metal finish. Rebuild the default edition and record its hash. Investigate the archive.org redirect and the DD News stream on the headset (MediaPlayer -1004).

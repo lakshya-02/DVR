@@ -7,7 +7,7 @@ namespace DVR
 {
     public sealed class Television : MonoBehaviour
     {
-        [SerializeField] private RawImage picture;
+        [SerializeField] private ScreenSurface picture;
         [SerializeField] private VideoClip demoClip;
 
         private VideoPlayer player;
@@ -19,7 +19,6 @@ namespace DVR
         private bool movie;
         private bool privateMedia;
         private float volume = 1f;
-        private Vector2 screenSize;
 #if UNITY_ANDROID && !UNITY_EDITOR
         private AndroidLiveVideo live;
         private bool livePicture;
@@ -43,7 +42,7 @@ namespace DVR
 #if UNITY_ANDROID && !UNITY_EDITOR
                 if (live != null) return livePicture;
 #endif
-                return picture.enabled;
+                return picture.Visible;
             }
         }
         internal long DecodedFrames
@@ -59,10 +58,10 @@ namespace DVR
 
         private void Awake()
         {
-            picture.enabled = false;
-            screenSize = picture.rectTransform.sizeDelta;
+            picture.Visible = false;
             videoTexture = new RenderTexture(1280, 720, 0, RenderTextureFormat.ARGB32);
-            picture.texture = videoTexture;
+            picture.Texture = videoTexture;
+            picture.ContentAspect = 16f / 9f;
         }
 
         /// <param name="timeout">Seconds to wait for the first frame; defaults to 20 for live, 45 for films.</param>
@@ -107,7 +106,7 @@ namespace DVR
             }
 #endif
 
-            picture.texture = videoTexture;
+            picture.Texture = videoTexture;
             var session = new GameObject("Playback session");
             session.transform.SetParent(transform, false);
             audioOutput = session.AddComponent<AudioSource>();
@@ -148,7 +147,7 @@ namespace DVR
 
             waiting = false;
             source.sendFrameReadyEvents = false;
-            picture.enabled = true;
+            picture.Visible = true;
             audioOutput.mute = false;
             Debug.Log($"[DVR] First video frame {frame}, {source.width}x{source.height}, audio tracks {source.audioTrackCount}");
             report?.Invoke("Playing");
@@ -189,11 +188,9 @@ namespace DVR
                 live.Update();
                 if (!waiting || !live.HasFrame) return;
 
-                picture.texture = live.Texture;
-                float aspect = live.Aspect;
-                picture.rectTransform.sizeDelta = new Vector2(Mathf.Min(screenSize.x, screenSize.y * aspect),
-                    Mathf.Min(screenSize.y, screenSize.x / aspect));
-                picture.enabled = true;
+                picture.Texture = live.Texture;
+                picture.ContentAspect = live.Aspect;   // the screen shader letterboxes
+                picture.Visible = true;
                 if (live.AudioBuffer == IntPtr.Zero) live.SetDeviceVolume(volume);
                 Debug.Log($"[DVR] Android picture on projection screen {live.Texture.width}x{live.Texture.height}");
                 livePicture = true;
@@ -269,9 +266,9 @@ namespace DVR
             report = null;
             if (picture != null)
             {
-                picture.enabled = false;
-                picture.rectTransform.sizeDelta = screenSize;
-                picture.texture = videoTexture;
+                picture.Visible = false;
+                picture.ContentAspect = 16f / 9f;
+                picture.Texture = videoTexture;
             }
             if (previous == null) return;
 

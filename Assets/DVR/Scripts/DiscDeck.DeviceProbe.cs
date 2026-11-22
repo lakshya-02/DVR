@@ -35,7 +35,12 @@ namespace DVR
                 if (!permit.Call<bool>("delete")) return;
 
                 if (handoff) StartCoroutine(ProbeHandoff(openService));
-                else if (showPreview) StartCoroutine(PreviewSource(preview));
+                else if (showPreview)
+                {
+                    // dvr_display=true adds the curved-screen, AI depth and frame-rate checks (~1.5 min).
+                    previewDisplay = intent.Call<bool>("getBooleanExtra", "dvr_display", false);
+                    StartCoroutine(PreviewSource(preview));
+                }
                 else if (checkDrive) StartCoroutine(ProbeDriveLibrary(folder));
                 else StartCoroutine(DeviceProbe(intent.Call<bool>("getBooleanExtra", "dvr_capture", false)));
             }
@@ -71,6 +76,8 @@ namespace DVR
             Debug.Log($"[DVR probe] Requested {service} handoff");
         }
 
+        private bool previewDisplay;
+
         private IEnumerator PreviewSource(string id)
         {
             yield return Until(() => placed, 90);
@@ -88,6 +95,11 @@ namespace DVR
             }
             if (IsLive) scene.rows[0].onClick.Invoke();
             yield return CheckFrames(disc.media.Name + " preview");
+            if (previewDisplay)
+            {
+                yield return ProbeImmersiveDisplay();
+                Debug.Log($"[DVR probe] Complete ({probeFailures} failed). Display checks only.");
+            }
             Debug.Log("[DVR preview] Source left in normal controls. X recenters. B/Y shows controls.");
         }
 
@@ -185,6 +197,7 @@ namespace DVR
             scene.forward.onClick.Invoke();
             yield return Until(() => Television.DecodedFrames > pausedFrame + 90, 7);
             ProbeCheck(Television.DecodedFrames > pausedFrame + 90, "movie seek advanced the playhead");
+            yield return ProbeImmersiveDisplay();
             scene.quieter.onClick.Invoke();
             ProbeCheck(scene.volumeLabel.text == "90%", "volume control updated to 90%");
             scene.louder.onClick.Invoke();
@@ -288,6 +301,29 @@ namespace DVR
             ScreenCapture.CaptureScreenshot(filename, eye);
             yield return Until(() => File.Exists(path) && new FileInfo(path).Length > 8, 10);
             ProbeCheck(File.Exists(path) && new FileInfo(path).Length > 8, $"saved {eye} screenshot to {path}");
+        }
+
+        // Curved screen and AI depth, checked on the bundled film while it plays.
+        private IEnumerator ProbeImmersiveDisplay()
+        {
+            var startShape = scene.surface.Shape;
+            while (scene.surface.Shape != ScreenSurface.Curve.Curved) scene.curve.onClick.Invoke();
+            yield return new WaitForSecondsRealtime(0.8f);
+            ProbeCheck(scene.surface.Sag > 0.02f && Television.HasPicture, $"curved screen bent toward the seat (sag {scene.surface.Sag:0.000})");
+            while (scene.surface.Shape != startShape) scene.curve.onClick.Invoke();
+
+            var startMode = stereoMode;
+            ApplyStereo(StereoMode.AiDepth, quiet: true);
+            // Warm-up compiles kernels; judge the steady state over the following 15 s.
+            yield return new WaitForSecondsRealtime(10);
+            scene.depth.ResetStats();
+            var before = scene.depth.Estimates;
+            yield return new WaitForSecondsRealtime(15);
+            var made = scene.depth.Estimates - before;
+            var fps = scene.depth.AverageFrameTime > 0 ? 1f / scene.depth.AverageFrameTime : 0;
+            ProbeCheck(scene.depth.Active && made >= 5, $"AI depth kept estimating on {scene.depth.Backend} ({made} in 15 s)");
+            ProbeCheck(fps >= 60, $"AI depth held the frame rate ({fps:0} FPS average)");
+            ApplyStereo(startMode, quiet: true);
         }
 
         private IEnumerator CheckFrames(string label)

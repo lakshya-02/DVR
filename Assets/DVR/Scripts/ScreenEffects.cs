@@ -9,7 +9,7 @@ namespace DVR
     public sealed class ScreenEffects : MonoBehaviour
     {
         [SerializeField] private Television television;
-        [SerializeField] private RectTransform picture;
+        [SerializeField] private Transform picture;
         [SerializeField] private RawImage staticNoise;
         [SerializeField] private Image powerLine;
         [SerializeField] private CanvasGroup banner;
