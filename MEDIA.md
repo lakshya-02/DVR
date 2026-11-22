@@ -38,3 +38,9 @@ Google Drive’s product mark is displayed in the Personal account badge to iden
 ## Typography
 
 Atkinson Hyperlegible Regular and Bold by the Braille Institute of America are bundled under the SIL Open Font License 1.1. [Font source and license](https://github.com/google/fonts/tree/main/ofl/atkinsonhyperlegible).
+
+Anton Regular by The Anton Project Authors is bundled under the SIL Open Font License 1.1 (`Assets/DVR/Typography/Anton-OFL.txt`). [Font source](https://github.com/google/fonts/tree/main/ofl/anton). Names in other scripts fall back to the headset's own Noto fonts at runtime; none are bundled.
+
+## Audio
+
+Room speakers use the Meta XR Audio SDK (`com.meta.xr.sdk.audio` 209.0.0) for HRTF spatialisation and room acoustics, under the Meta Platform Technologies SDK licence. Playback uses AndroidX Media3 1.11.1 (Apache-2.0).

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Oculus.Interaction;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 using UnityEngine.XR;
@@ -34,14 +35,16 @@ namespace DVR
             public Button[] rows, discButtons;
             public Button previous, next, search, back, random, eject, panelEject;
             public Button room, recenter, move, deckHeight, hide, reveal, floatingReveal, netflix, prime, discLibrary, driveLibrary;
-            public Button youtube, hotstar, category, externalPlayer;
+            public Button youtube, hotstar, category, externalPlayer, sound;
             public Button pause, rewind, forward, quieter, louder;
-            public Text title, status, footer, screenStatus, volumeLabel, driveAccount, servicesCaption;
+            public TMP_Text title, status, footer, screenStatus, volumeLabel, driveAccount, servicesCaption;
             public RawImage qr;
             public Image readyLight;
             public Television television;
             public ScreenEffects screenEffects;
             public OVRPassthroughLayer passthrough;
+            public SpeakerRig speakers;
+            public MetaXRAudioRoomAcousticProperties acoustics;
             public PersonalDrivePanel personal;
             public AudioSource mechanicalAudio;
         }
@@ -101,7 +104,7 @@ namespace DVR
                 disc.grabbable.WhenPointerEventRaised += disc.listener;
             }
 
-            var rowLabels = new Text[scene.rows.Length];
+            var rowLabels = new TMP_Text[scene.rows.Length];
             for (var i = 0; i < scene.rows.Length; i++)
             {
                 var index = i;
@@ -140,9 +143,22 @@ namespace DVR
             scene.hotstar.onClick.AddListener(() => OpenService("JioHotstar", "https://www.hotstar.com/in"));
             scene.externalPlayer.onClick.AddListener(OpenInPlayer);
             scene.category.onClick.AddListener(CycleCategory);
+            Label(scene.sound).text = scene.speakers.Label;
+            scene.sound.onClick.AddListener(() =>
+            {
+                scene.speakers.Cycle();
+                Label(scene.sound).text = scene.speakers.Label;
+                scene.footer.text = scene.speakers.Current == SpeakerRig.Layout.Headphones
+                    ? "Sound plays directly in the headset."
+                    : "Point at a speaker and grab to move it.";
+            });
             scene.pause.onClick.AddListener(() => Television.TogglePause());
             scene.rewind.onClick.AddListener(() => { if (IsLive) StepChannel(-1); else Television.SeekRelative(-10); });
             scene.forward.onClick.AddListener(() => { if (IsLive) StepChannel(1); else Television.SeekRelative(10); });
+            var fonts = new HashSet<TMP_FontAsset>();
+            foreach (var text in scene.station.GetComponentsInChildren<TMP_Text>(true)) fonts.Add(text.font);
+            SystemFontFallback.Apply(fonts);
+            ApplyAcoustics();
             controlsMotion = Motion(scene.hide.transform.parent.gameObject);
             sourceMotion = Motion(scene.sourcePanel);
             restoreMotion = Motion(scene.floatingReveal.transform.parent.gameObject);
@@ -296,6 +312,7 @@ namespace DVR
             theaterMode = !theaterMode;
             Label(scene.room).text = theaterMode ? "Room view" : "Immersive";
             PositionScreen();
+            ApplyAcoustics();
             Debug.Log($"[DVR] {(theaterMode ? "Immersive theater" : "Room view")}");
         }
 
@@ -355,6 +372,33 @@ namespace DVR
                 sourceMotion.Hide();
                 restoreMotion.Show();
                 scene.screenStatus.enabled = false;
+            }
+        }
+
+        // The sound follows the space: a furnished living room, or a large soft-walled cinema hall.
+        private void ApplyAcoustics()
+        {
+            var room = scene.acoustics;
+            if (room == null) return;
+            room.lockPositionToListener = true;
+            if (theaterMode)
+            {
+                room.width = 14; room.height = 7; room.depth = 20;
+                room.leftMaterial = room.rightMaterial = room.backMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.Curtain;
+                room.frontMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.WoodThick;
+                room.floorMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.CarpetHeavyPadded;
+                room.ceilingMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.AcousticTile;
+                room.clutterFactor = 0.8f;
+            }
+            else
+            {
+                room.width = 4.5f; room.height = 2.7f; room.depth = 5.5f;
+                room.leftMaterial = room.rightMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.PlasterOnBrick;
+                room.frontMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.GypsumBoard;
+                room.backMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.Curtain;
+                room.floorMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.Carpet;
+                room.ceilingMaterial = MetaXRAudioRoomAcousticProperties.MaterialPreset.GypsumBoard;
+                room.clutterFactor = 0.55f;
             }
         }
 
@@ -665,7 +709,8 @@ namespace DVR
             hadPicture = false;
             scene.screenEffects.Tune();
             scene.screenEffects.ShowBanner((index + 1).ToString(), channel.Name, $"{loaded.media.Name}  ·  {channel.Group}");
-            Television.Play(channel.Url, message => OnChannelStatus(channel.Name, request, message));
+            Television.Play(channel.Url, message => OnChannelStatus(channel.Name, request, message),
+                timeout: direction != 0 ? 10f : 0f);
         }
 
         private void OnChannelStatus(string name, uint request, string message)
@@ -827,7 +872,7 @@ namespace DVR
 #endif
         }
 
-        private static Text Label(Button button) => button.GetComponentInChildren<Text>(true);
+        private static TMP_Text Label(Button button) => button.GetComponentInChildren<TMP_Text>(true);
 
         private void OnDestroy()
         {

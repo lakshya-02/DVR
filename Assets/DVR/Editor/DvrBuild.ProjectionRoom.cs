@@ -2,6 +2,7 @@ using System;
 using DVR;
 using Oculus.Interaction;
 using Oculus.Interaction.Editor.QuickActions;
+using TMPro;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.UI;
@@ -25,6 +26,7 @@ public static partial class DvrBuild
         MakeConsole(station, camera, links);
         MakePanel(station, camera, links);
         MakeControls(station, camera, links);
+        MakeSpeakers(station, links);
 
         var session = new GameObject("Projection room session");
         links.personal = session.AddComponent<PersonalDrivePanel>();
@@ -53,14 +55,13 @@ public static partial class DvrBuild
 
         // Channel banner, lower left, like a broadcast info bar.
         var banner = Ui<CanvasGroup>(display.transform, "Channel banner", -255, -210, 480, 112);
-        ImageAt(banner.transform, "Banner plate", 0, 0, 480, 112, new Color(0.06f, 0.055f, 0.05f, 0.88f));
-        ImageAt(banner.transform, "Banner edge", -237, 0, 6, 112, Amber);
+        Plate(banner.transform, "Banner plate", 0, 0, 480, 112, new Color(Night.r, Night.g, Night.b, 0.9f), 12);
+        Plate(banner.transform, "Banner edge", -234, 0, 8, 88, Marquee, 4);
         var number = Label(banner.transform, "1", -170, 0, 110, 96, 50, Amber, TextAnchor.MiddleCenter, emphasis: true);
-        var name = Label(banner.transform, "Channel", 62, 18, 340, 44, 30, Paper, TextAnchor.MiddleLeft, emphasis: true);
-        name.resizeTextForBestFit = true;
-        name.resizeTextMinSize = 20;
-        name.resizeTextMaxSize = 30;
-        var detail = Label(banner.transform, "", 62, -26, 340, 32, 20, Paper, TextAnchor.MiddleLeft);
+        var name = Label(banner.transform, "Channel", 62, 18, 340, 44, 28, Paper, TextAnchor.MiddleLeft);
+        name.font = bodyBold;
+        Fit(name, 20, 30);
+        var detail = Label(banner.transform, "", 62, -26, 340, 32, 19, Muted, TextAnchor.MiddleLeft);
 
         links.television = screen.gameObject.AddComponent<Television>();
         var tv = new SerializedObject(links.television);
@@ -111,13 +112,14 @@ public static partial class DvrBuild
         for (var i = 0; i < 9; i++)
             Box(player, "Cooling vent", new Vector3(-0.105f + i * 0.026f, 0.093f, 0.15f), new Vector3(0.012f, 0.001f, 0.028f), shell);
         var face = MakeCanvas("Deck fascia controls", player, camera, new Vector3(0, 0.008f, -0.108f), new Vector2(330, 96), 0.001f);
-        Label(face.transform, "D V R", -128, 41, 60, 18, 15, Paper, TextAnchor.MiddleLeft, emphasis: true);
+        var brand = Label(face.transform, "DVR", -126, 41, 70, 18, 15, Paper, TextAnchor.MiddleLeft, emphasis: true);
+        brand.characterSpacing = 28;
         links.readyLight = ImageAt(face.transform, "Transport light", -88, 41, 11, 5, Amber);
         Label(face.transform, "X  Recenter", -24, 41, 110, 18, 14, Paper, TextAnchor.MiddleLeft);
         links.eject = MakeButton(face.transform, "Eject", 108, 23, 104, 40);
         links.reveal = MakeButton(face.transform, "Controls", 108, -23, 104, 40);
-        links.reveal.GetComponentInChildren<Text>().fontSize = 19;
-        links.eject.GetComponentInChildren<Text>().fontSize = 21;
+        links.reveal.GetComponentInChildren<TextMeshProUGUI>().fontSize = 19;
+        links.eject.GetComponentInChildren<TextMeshProUGUI>().fontSize = 21;
         StyleEject(links.eject);
         QuickActionsAPI.AddPokeCanvasInteraction(face.gameObject);
 
@@ -185,23 +187,23 @@ public static partial class DvrBuild
             Finish("Brushed bronze", 0x9D714A, 0.42f, 0.37f));
         var panel = MakeCanvas("Source controls", housing, camera, Vector3.zero, new Vector2(1056, 250), 0.001f);
         links.sourcePanel = housing.gameObject;
-        ImageAt(panel.transform, "Glass surface", 0, 0, 1056, 250, Hex(0x181B21));
-        ImageAt(panel.transform, "Identity edge", -176, 0, 2, 214, Hex(0x695141));
+        Plate(panel.transform, "Glass surface", 0, 0, 1056, 250, Night, 18);
+        ImageAt(panel.transform, "Identity edge", -176, 0, 2, 202, new Color(Muted.r, Muted.g, Muted.b, 0.25f));
         // Left column, top to bottom: title, Drive badge (Personal only), status, then the streaming apps
         // (library) or Open in another player (live and streamed film). DiscDeck moves the status per view.
-        links.title = Label(panel.transform, "Disc library", -348, 100, 320, 36, 28, Paper, TextAnchor.MiddleLeft, emphasis: true);
-        links.status = Label(panel.transform, "", -348, 38, 320, 84, 20, Paper, TextAnchor.UpperLeft);
+        links.title = Label(panel.transform, "Disc library", -348, 100, 320, 38, 30, Marquee, TextAnchor.MiddleLeft, emphasis: true);
+        links.title.characterSpacing = 2;
+        Fit(links.title, 22, links.title.fontSize);
+        links.status = Label(panel.transform, "", -348, 38, 320, 84, 19, Paper, TextAnchor.UpperLeft);
 
-        var identity = ImageAt(panel.transform, "Google Drive account", -348, 60, 323, 40, Hex(0x263040));
+        var identity = Plate(panel.transform, "Google Drive account", -348, 60, 323, 40, Hex(0x1F2A3A), 10);
         links.driveIdentity = identity.gameObject;
         var mark = Ui<RawImage>(identity.transform, "Official Google Drive logo", -139, 0, 30, 30);
         mark.texture = AssetDatabase.LoadAssetAtPath<Texture2D>(Root + "/Media/GoogleDrive.png");
         mark.raycastTarget = false;
         if (mark.texture == null) throw new InvalidOperationException("Google Drive's official logo asset is missing.");
         links.driveAccount = Label(identity.transform, "Google Drive", 20, 0, 270, 38, 19, Color.white, TextAnchor.MiddleLeft);
-        links.driveAccount.resizeTextForBestFit = true;
-        links.driveAccount.resizeTextMinSize = 16;
-        links.driveAccount.resizeTextMaxSize = 19;
+        Fit(links.driveAccount, 16, 19);
         links.driveIdentity.SetActive(false);
 
         links.discButtons = new Button[links.discs.Length];
@@ -223,12 +225,12 @@ public static partial class DvrBuild
         links.back = MakeButton(panel.transform, "Settings", 218, -94, 112, 48);
         links.driveLibrary = MakeButton(panel.transform, "Folders", 365, -94, 165, 48);
         links.category = MakeButton(panel.transform, "All", 365, -94, 165, 48);
-        var categoryLabel = links.category.GetComponentInChildren<Text>();
-        categoryLabel.resizeTextForBestFit = true;
-        categoryLabel.resizeTextMinSize = 16;
-        categoryLabel.resizeTextMaxSize = 22;
+        var categoryLabel = links.category.GetComponentInChildren<TextMeshProUGUI>();
+        Fit(categoryLabel, 16, 22);
 
-        links.servicesCaption = Label(panel.transform, "Streaming apps", -348, 10, 320, 24, 18, Amber, TextAnchor.MiddleLeft, emphasis: true);
+        links.servicesCaption = Label(panel.transform, "Streaming apps", -348, 10, 320, 24, 15, Muted, TextAnchor.MiddleLeft, emphasis: true);
+        links.servicesCaption.fontStyle = FontStyles.UpperCase;
+        links.servicesCaption.characterSpacing = 10;
         links.netflix = MakeButton(panel.transform, "Netflix", -430, -36, 155, 46);
         links.prime = MakeButton(panel.transform, "Prime Video", -266, -36, 155, 46);
         links.youtube = MakeButton(panel.transform, "YouTube", -430, -94, 155, 46);
@@ -244,13 +246,15 @@ public static partial class DvrBuild
     private static Button MakeSourceTile(Transform panel, string label, int index)
     {
         var row = MakeButton(panel, label, 5 + 336 * (index % 2), 79 - (index / 2) * 55, 320, 48);
-        var text = row.GetComponentInChildren<Text>();
-        text.alignment = TextAnchor.MiddleLeft;
-        text.rectTransform.sizeDelta = new Vector2(283, 42);
-        text.fontSize = 24;
-        text.resizeTextForBestFit = true;
-        text.resizeTextMinSize = 19;
-        text.resizeTextMaxSize = 24;
+        // Disc and channel names are read, not scanned: sentence case in the reading face.
+        var text = row.GetComponentInChildren<TextMeshProUGUI>();
+        text.font = body;
+        text.fontStyle = FontStyles.Normal;
+        text.characterSpacing = 0.5f;
+        text.alignment = TextAlignmentOptions.MidlineLeft;
+        text.rectTransform.sizeDelta = new Vector2(288, 42);
+        text.fontSize = 22;
+        Fit(text, 17, 22);
         return row;
     }
 
@@ -258,25 +262,31 @@ public static partial class DvrBuild
     {
         var controls = MakeCanvas("Transport and room controls", station, camera, new Vector3(0, -0.39f, 1.22f),
             new Vector2(1056, 148), 0.001f);
-        ImageAt(controls.transform, "Control plate", 0, 0, 1056, 148, new Color32(24, 27, 33, 220));
-        ImageAt(controls.transform, "Bronze edge", 0, 73, 1056, 2, Amber);
-        links.discLibrary = MakeButton(controls.transform, "Discs", -434, 36, 142, 54);
-        links.room = MakeButton(controls.transform, "Immersive", -276, 36, 144, 54);
-        links.recenter = MakeButton(controls.transform, "Recenter", -118, 36, 144, 54);
-        links.move = MakeButton(controls.transform, "Screen position", 46, 36, 160, 54);
-        links.deckHeight = MakeButton(controls.transform, "Deck height", 205, 36, 143, 54);
-        links.hide = MakeButton(controls.transform, "Hide", 334, 36, 91, 54);
-        links.panelEject = MakeButton(controls.transform, "Eject", 448, 36, 115, 54);
+        Plate(controls.transform, "Control plate", 0, 0, 1056, 148, Night, 18);
+        ImageAt(controls.transform, "Marquee edge", 0, 72, 1008, 2, new Color(Marquee.r, Marquee.g, Marquee.b, 0.7f));
+        var t = controls.transform;
+        const float top = 34, bottom = -36, tall = 54, low = 52, left = -528 + Pad;
+        Row(left,
+            ((c, w) => links.discLibrary = MakeButton(t, "Discs", c, top, w, tall), 110),
+            ((c, w) => links.room = MakeButton(t, "Immersive", c, top, w, tall), 140),
+            ((c, w) => links.recenter = MakeButton(t, "Recenter", c, top, w, tall), 132),
+            ((c, w) => links.move = MakeButton(t, "Screen position", c, top, w, tall), 186),
+            ((c, w) => links.deckHeight = MakeButton(t, "Deck height", c, top, w, tall), 150),
+            ((c, w) => links.hide = MakeButton(t, "Hide", c, top, w, tall), 96),
+            ((c, w) => links.panelEject = MakeButton(t, "Eject", c, top, w, tall), 134));
         StyleEject(links.panelEject);
-        links.move.GetComponentInChildren<Text>().fontSize = 21;
-        links.footer = Label(controls.transform, "Pick a disc with the ray or place it on the tray.", -290, -34, 420, 63, 20, Paper, TextAnchor.MiddleLeft);
-        links.rewind = MakeButton(controls.transform, "−10s", -25, -34, 83, 53);
-        links.pause = MakeButton(controls.transform, "Pause / Play", 92, -34, 130, 53);
-        links.pause.GetComponentInChildren<Text>().fontSize = 21;
-        links.forward = MakeButton(controls.transform, "+10s", 211, -34, 83, 53);
-        links.quieter = MakeButton(controls.transform, "Vol −", 310, -34, 83, 53);
-        links.volumeLabel = Label(controls.transform, "100%", 386, -34, 60, 48, 20, Paper, TextAnchor.MiddleCenter);
-        links.louder = MakeButton(controls.transform, "Vol +", 463, -34, 83, 53);
+        Row(left,
+            ((c, w) => links.footer = Label(t, "Pick a disc with the ray or place it on the tray.", c, bottom, w, 60, 17, Muted, TextAnchor.MiddleLeft), 246),
+            ((c, w) => links.sound = MakeButton(t, "Speakers: Stereo", c, bottom, w, low), 150),
+            ((c, w) => links.rewind = MakeButton(t, "−10s", c, bottom, w, low), 86),
+            ((c, w) => links.pause = MakeButton(t, "Pause / Play", c, bottom, w, low), 136),
+            ((c, w) => links.forward = MakeButton(t, "+10s", c, bottom, w, low), 86),
+            ((c, w) => links.quieter = MakeButton(t, "Vol −", c, bottom, w, low), 86),
+            ((c, w) => links.volumeLabel = Label(t, "100%", c, bottom, w, low, 22, Paper, TextAnchor.MiddleCenter, emphasis: true), 62),
+            ((c, w) => links.louder = MakeButton(t, "Vol +", c, bottom, w, low), 86));
+        // Units read better in lower case: "−10s", not "−10S". CH − / CH + are unaffected.
+        foreach (var seek in new[] { links.rewind, links.forward })
+            seek.GetComponentInChildren<TextMeshProUGUI>().fontStyle = FontStyles.Normal;
         UseControlOverlay(controls);
         QuickActionsAPI.AddRayCanvasInteraction(controls.gameObject);
 
@@ -288,8 +298,105 @@ public static partial class DvrBuild
         restore.gameObject.SetActive(false);
     }
 
+    // Station-relative defaults: a pair beside the screen, centre below it, surrounds behind the seat.
+    private static void MakeSpeakers(Transform station, DiscDeck.SceneLinks links)
+    {
+        var root = Place("Room speakers", station, Vector3.zero);
+        var layout = new (SpeakerOutput.Role role, Vector3 at, float size)[]
+        {
+            (SpeakerOutput.Role.Left, new Vector3(-1.85f, -0.05f, 2.8f), 1f),
+            (SpeakerOutput.Role.Right, new Vector3(1.85f, -0.05f, 2.8f), 1f),
+            (SpeakerOutput.Role.Centre, new Vector3(0, -0.62f, 2.85f), 0.8f),
+            (SpeakerOutput.Role.SurroundLeft, new Vector3(-1.5f, 0.15f, -0.5f), 0.75f),
+            (SpeakerOutput.Role.SurroundRight, new Vector3(1.5f, 0.15f, -0.5f), 0.75f),
+            (SpeakerOutput.Role.Sub, new Vector3(1.25f, -0.85f, 2.4f), 1.35f),
+        };
+        var outputs = new SpeakerOutput[layout.Length];
+        for (var i = 0; i < layout.Length; i++)
+            outputs[i] = MakeSpeaker(root, layout[i].role, layout[i].at, layout[i].size);
+
+        var direct = new GameObject("Headphones output", typeof(AudioSource)).AddComponent<SpeakerOutput>();
+        direct.transform.SetParent(root, false);
+        direct.Configure(SpeakerOutput.Role.Headphones, null);
+        links.speakers = root.gameObject.AddComponent<SpeakerRig>();
+        links.speakers.Configure(outputs, direct);
+
+        // One shoebox room model gives every speaker early reflections and reverb. DiscDeck resizes it
+        // between the living room and the immersive cinema hall.
+        links.acoustics = Place("Room acoustics", station, Vector3.zero).gameObject.AddComponent<MetaXRAudioRoomAcousticProperties>();
+    }
+
+    private static SpeakerOutput MakeSpeaker(Transform root, SpeakerOutput.Role role, Vector3 at, float size)
+    {
+        var walnut = Finish("Walnut", 0xAA6842, 0.03f, 0.30f, Grain());
+        var cloth = Finish("Speaker cloth", 0x1F1C1B, 0f, 0.08f);
+        var graphite = Finish("Graphite", 0x3A3431, 0.11f, 0.20f);
+        var brass = Finish("Brushed bronze", 0x9D714A, 0.42f, 0.37f);
+        var sub = role == SpeakerOutput.Role.Sub;
+        var box = sub ? new Vector3(0.30f, 0.30f, 0.30f) : new Vector3(0.20f, 0.34f, 0.22f) * size;
+
+        var speaker = Place($"Speaker {role}", root, at);
+        // Front (local -Z) faces the seat at the station origin.
+        var away = Vector3.ProjectOnPlane(at, Vector3.up);
+        speaker.localRotation = Quaternion.LookRotation(away.sqrMagnitude > 0.01f ? away : Vector3.forward, Vector3.up);
+        Profile(speaker, "Cabinet", Vector3.zero, box, walnut);
+        Profile(speaker, "Grille baffle", new Vector3(0, 0, -box.z / 2 - 0.002f), new Vector3(box.x - 0.014f, box.y - 0.014f, 0.006f), cloth);
+
+        var face = Quaternion.Euler(-90, 0, 0);
+        var woofer = sub ? 0.11f : 0.068f * size;
+        var wooferY = sub ? 0 : -box.y * 0.17f;
+        var surround = MeshAt(speaker, "Woofer surround", new Vector3(0, wooferY, -box.z / 2 - 0.006f),
+            RingMesh(sub ? "Sub surround" : "Woofer surround", woofer * 0.82f, woofer, 0.004f), graphite);
+        surround.localRotation = face;
+        var cone = MeshAt(speaker, "Woofer cone", new Vector3(0, wooferY, -box.z / 2 - 0.005f),
+            RingMesh(sub ? "Sub cone" : "Woofer cone", woofer * 0.2f, woofer * 0.82f, 0.003f), cloth);
+        cone.localRotation = face;
+        var cap = MeshAt(speaker, "Dust cap", new Vector3(0, wooferY, -box.z / 2 - 0.008f),
+            RingMesh("Dust cap", 0f, 0.022f, 0.003f), graphite);
+        cap.SetParent(cone, true);
+        if (!sub)
+        {
+            var tweeter = MeshAt(speaker, "Tweeter", new Vector3(0, box.y * 0.27f, -box.z / 2 - 0.006f),
+                RingMesh("Tweeter", 0.006f, 0.019f, 0.004f), brass);
+            tweeter.localRotation = face;
+        }
+
+        // Level ring: glows with the speaker's own signal so each source reads as live from across the room.
+        var glow = MeshAt(speaker, "Level ring", new Vector3(0, wooferY, -box.z / 2 - 0.0045f),
+            RingMesh(sub ? "Sub level ring" : "Level ring", woofer * 1.02f, woofer * 1.1f, 0.002f), SpeakerGlow());
+        glow.localRotation = face;
+
+        var collider = speaker.gameObject.AddComponent<BoxCollider>();
+        collider.size = box + new Vector3(0.02f, 0.02f, 0.02f);
+        speaker.gameObject.AddComponent<AudioSource>();
+        var output = speaker.gameObject.AddComponent<SpeakerOutput>();
+        output.Configure(role, cone, glow.GetComponent<MeshRenderer>());
+        var acoustic = speaker.gameObject.AddComponent<MetaXRAudioSource>();
+        acoustic.EnableSpatialization = true;
+        acoustic.EnableAcoustics = true;
+        // Surrounds lean on the room for envelopment; the front stays drier for clear dialogue.
+        acoustic.ReverbSendDb = role is SpeakerOutput.Role.SurroundLeft or SpeakerOutput.Role.SurroundRight ? -1f
+            : role == SpeakerOutput.Role.Sub ? -12f : -5f;
+        // Ray grab lets the wearer push a speaker into a far corner of the room.
+        QuickActionsAPI.AddRayGrabInteraction(speaker.gameObject);
+        QuickActionsAPI.AddGrabInteraction(speaker.gameObject);
+        return output;
+    }
+
+    private static Material SpeakerGlow()
+    {
+        var material = Finish("Speaker glow", 0x2A2016, 0f, 0.4f);
+        material.EnableKeyword("_EMISSION");
+        material.SetColor("_EmissionColor", Color.black);
+        material.globalIlluminationFlags = MaterialGlobalIlluminationFlags.RealtimeEmissive;
+        EditorUtility.SetDirty(material);
+        return material;
+    }
+
     private static void UseControlOverlay(Canvas canvas)
     {
+        foreach (var text in canvas.GetComponentsInChildren<TMP_Text>(true))
+            text.fontSharedMaterial = OverlayText(text.font);
         var path = AssetPath("Floating controls", "mat");
         var material = AssetDatabase.LoadAssetAtPath<Material>(path);
         if (material == null)
@@ -301,18 +408,18 @@ public static partial class DvrBuild
         }
 
         foreach (var graphic in canvas.GetComponentsInChildren<Graphic>(true))
-            graphic.material = material;
+            if (graphic is not TMP_Text) graphic.material = material;
     }
 
     private static void StyleEject(Button button)
     {
         var colors = button.colors;
-        colors.normalColor = Hex(0xB6433E);
-        colors.highlightedColor = Hex(0xD85851);
-        colors.selectedColor = colors.highlightedColor;
-        colors.pressedColor = Hex(0x882E2A);
-        colors.disabledColor = Hex(0x2B2526);
+        colors.normalColor = Danger;
+        colors.highlightedColor = Hex(0xF26D71);
+        colors.selectedColor = Danger;
+        colors.pressedColor = Hex(0xB83236);
+        colors.disabledColor = Hex(0x2A1C20);
         button.colors = colors;
-        button.GetComponentInChildren<Text>().color = Color.white;
+        button.GetComponentInChildren<TextMeshProUGUI>().color = Color.white;
     }
 }

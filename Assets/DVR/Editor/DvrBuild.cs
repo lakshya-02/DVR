@@ -25,13 +25,11 @@ public static partial class DvrBuild
 {
     private const string Root = "Assets/DVR";
     private const string ScenePath = Root + "/DVR.unity";
-    private static readonly Color Case = Hex(0x44312C);
-    private static readonly Color Paper = Hex(0xF5E0BD);
-    private static readonly Color Amber = Hex(0xD99550);
 
     [MenuItem("DVR/Rebuild prototype scene")]
     public static void Assemble()
     {
+        PrepareTypography();
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         OVRQuickActionsAPI.AddOVRInteractionRig();
         var rig = UnityEngine.Object.FindAnyObjectByType<OVRCameraRig>();
@@ -108,6 +106,7 @@ public static partial class DvrBuild
     {
         ConfigureOpenXR();
         PlayerSettings.colorSpace = ColorSpace.Linear;
+        PlayerSettings.allowUnsafeCode = true; // AndroidLiveVideo reads the Media3 audio buffer address.
         PlayerSettings.SplashScreen.show = false;
         PlayerSettings.SplashScreen.showUnityLogo = false;
         PlayerSettings.graphicsJobs = false;
@@ -123,6 +122,13 @@ public static partial class DvrBuild
         EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
+
+        // Room speakers: Meta XR Audio HRTF spatializer. AudioBridge measures the mixer latency for lip-sync.
+        var audio = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/AudioManager.asset")[0]);
+        audio.FindProperty("m_SpatializerPlugin").stringValue = "Meta XR Audio";
+        audio.FindProperty("m_DSPBufferSize").intValue = 1024; // 512 made Meta XR Audio fail with error 2001.
+        audio.FindProperty("m_SampleRate").intValue = 48000;     // "Device default" resolved to 24 kHz on Quest 3.
+        audio.ApplyModifiedPropertiesWithoutUndo();
 
         var config = OVRProjectConfig.CachedProjectConfig;
         config.insightPassthroughSupport = OVRProjectConfig.FeatureSupport.Required;
@@ -259,49 +265,6 @@ public static partial class DvrBuild
         rect.anchoredPosition = new Vector2(x, y);
         rect.sizeDelta = new Vector2(width, height);
         return item.GetComponent<T>();
-    }
-
-    private static Image ImageAt(Transform parent, string name, float x, float y, float width, float height, Color color)
-    {
-        var image = Ui<Image>(parent, name, x, y, width, height);
-        image.color = color;
-        image.raycastTarget = false;
-        return image;
-    }
-
-    private static Text Label(Transform parent, string text, float x, float y, float width, float height,
-        int size, Color color, TextAnchor align, bool emphasis = false)
-    {
-        var label = Ui<Text>(parent, text, x, y, width, height);
-        var weight = emphasis ? "Bold" : "Regular";
-        label.font = AssetDatabase.LoadAssetAtPath<Font>($"{Root}/Typography/AtkinsonHyperlegible-{weight}.ttf");
-        if (label.font == null) throw new InvalidOperationException($"Missing Atkinson Hyperlegible {weight} font.");
-        label.text = text;
-        label.fontSize = size;
-        label.color = color;
-        label.alignment = align;
-        label.raycastTarget = false;
-        return label;
-    }
-
-    private static Button MakeButton(Transform parent, string name, float x, float y, float width, float height)
-    {
-        var image = ImageAt(parent, name, x, y, width, height, Color.white);
-        image.raycastTarget = true;
-        var button = image.gameObject.AddComponent<Button>();
-        var colors = button.colors;
-        colors.normalColor = Case;
-        colors.highlightedColor = Hex(0x6F4F3B);
-        colors.selectedColor = colors.highlightedColor;
-        colors.pressedColor = Hex(0x855634);
-        colors.disabledColor = Hex(0x302523);
-        button.colors = colors;
-        button.targetGraphic = image;
-        var navigation = button.navigation;
-        navigation.mode = Navigation.Mode.None;
-        button.navigation = navigation;
-        Label(button.transform, name, 0, 0, width - 12, height - 6, 23, Paper, TextAnchor.MiddleCenter);
-        return button;
     }
 
     private static void Set(SerializedObject target, string name, UnityEngine.Object value) =>

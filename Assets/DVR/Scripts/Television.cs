@@ -65,24 +65,26 @@ namespace DVR
             picture.texture = videoTexture;
         }
 
-        public void Play(string url, Action<string> onStatus, bool movie = false, string bearer = null)
+        /// <param name="timeout">Seconds to wait for the first frame; defaults to 20 for live, 45 for films.</param>
+        public void Play(string url, Action<string> onStatus, bool movie = false, string bearer = null, float timeout = 0)
         {
-            StartPlayback(url, null, onStatus, movie, bearer);
+            StartPlayback(url, null, onStatus, movie, bearer, timeout);
         }
 
         public void PlayDemo(Action<string> onStatus)
         {
-            if (demoClip != null) StartPlayback(null, demoClip, onStatus, true, null);
+            if (demoClip != null) StartPlayback(null, demoClip, onStatus, true, null, 0);
         }
 
-        private void StartPlayback(string url, VideoClip clip, Action<string> onStatus, bool isMovie, string bearer)
+        private void StartPlayback(string url, VideoClip clip, Action<string> onStatus, bool isMovie, string bearer, float timeout)
         {
             Stop();
             movie = isMovie;
             privateMedia = !string.IsNullOrEmpty(bearer);
             report = onStatus;
-            // Live channels give up sooner so flipping past a dead channel feels like a TV.
-            deadline = Time.realtimeSinceStartup + (isMovie ? 20f : 12f);
+            // Streamed films may need a slow ranged read of a large MP4 index before the first frame.
+            // Callers flipping channels pass a short timeout so dead channels skip like a TV.
+            deadline = Time.realtimeSinceStartup + (timeout > 0 ? timeout : isMovie ? 45f : 20f);
             waiting = true;
             report?.Invoke("Connecting…");
 
@@ -92,6 +94,9 @@ namespace DVR
                 try
                 {
                     live = new AndroidLiveVideo(url, bearer, isMovie);
+                    // Speakers carry the sound when the shared buffer is available; otherwise the headset does.
+                    if (live.AudioBuffer != IntPtr.Zero) AudioBridge.AttachNative(live.AudioBuffer);
+                    else live.SetDeviceVolume(volume);
                 }
                 catch (Exception error)
                 {
@@ -108,7 +113,9 @@ namespace DVR
             audioOutput = session.AddComponent<AudioSource>();
             audioOutput.playOnAwake = false;
             audioOutput.mute = true;
-            audioOutput.volume = volume;
+            audioOutput.spatialBlend = 0;
+            // The tap forwards the film's sound to the room speakers and silences this source.
+            session.AddComponent<AudioTap>();
 
             player = session.AddComponent<VideoPlayer>();
             player.playOnAwake = false;
@@ -187,7 +194,7 @@ namespace DVR
                 picture.rectTransform.sizeDelta = new Vector2(Mathf.Min(screenSize.x, screenSize.y * aspect),
                     Mathf.Min(screenSize.y, screenSize.x / aspect));
                 picture.enabled = true;
-                live.SetVolume(volume);
+                if (live.AudioBuffer == IntPtr.Zero) live.SetDeviceVolume(volume);
                 Debug.Log($"[DVR] Android picture on projection screen {live.Texture.width}x{live.Texture.height}");
                 livePicture = true;
                 waiting = false;
@@ -234,10 +241,10 @@ namespace DVR
         public void ChangeVolume(float delta)
         {
             volume = Mathf.Clamp01(volume + delta);
+            AudioBridge.Volume = volume;
 #if UNITY_ANDROID && !UNITY_EDITOR
-            if (live != null && livePicture) live.SetVolume(volume);
+            if (live != null && live.AudioBuffer == IntPtr.Zero) live.SetDeviceVolume(volume);
 #endif
-            if (audioOutput != null) audioOutput.volume = volume;
         }
 
         private void Fail(string message, string detail)

@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
+using TMPro;
 using UnityEngine;
 using UnityEngine.Networking;
 using UnityEngine.UI;
@@ -61,18 +62,18 @@ namespace DVR
         private readonly List<Location> ancestors = new List<Location>();
         private readonly List<string> cursors = new List<string>();
         private Television television;
-        private Text title;
-        private Text status;
-        private Text accountLabel;
-        private Text[] labels;
+        private TMP_Text title;
+        private TMP_Text status;
+        private TMP_Text accountLabel;
+        private TMP_Text[] labels;
         private Button[] buttons;
         private Button previousButton;
         private Button nextButton;
         private Button searchButton;
         private Button settingsButton;
         private Button libraryButton;
-        private Text settingsLabel;
-        private Text libraryLabel;
+        private TMP_Text settingsLabel;
+        private TMP_Text libraryLabel;
         private RawImage qr;
         private Texture2D qrTexture;
         private DriveDeviceCredential credential;
@@ -95,13 +96,13 @@ namespace DVR
         private bool visible;
         private bool wiredPilot = false;
 
-        public void Initialize(Television screen, Text heading, Text feedback, Text[] rows, RawImage pairingImage = null, Text account = null)
+        public void Initialize(Television screen, TMP_Text heading, TMP_Text feedback, TMP_Text[] rows, RawImage pairingImage = null, TMP_Text account = null)
         {
             television = screen;
             title = heading;
             status = feedback;
             accountLabel = account;
-            if (accountLabel) accountLabel.supportRichText = false;
+            if (accountLabel) accountLabel.richText = false;
             labels = rows;
             buttons = new Button[rows.Length];
             for (var i = 0; i < rows.Length; i++) buttons[i] = rows[i].GetComponentInParent<Button>(true);
@@ -131,13 +132,13 @@ namespace DVR
             nextButton = next;
             searchButton = search;
             settingsButton = settings;
-            settingsLabel = settings ? settings.GetComponentInChildren<Text>(true) : null;
+            settingsLabel = settings ? settings.GetComponentInChildren<TMP_Text>(true) : null;
         }
 
         public void BindLibraryButton(Button library)
         {
             libraryButton = library;
-            libraryLabel = library ? library.GetComponentInChildren<Text>(true) : null;
+            libraryLabel = library ? library.GetComponentInChildren<TMP_Text>(true) : null;
         }
 
         public void Show()
@@ -591,15 +592,15 @@ namespace DVR
         {
             view = current;
             title.text = current == View.Pair ? "Connect Google Drive" : "Personal · Google Drive";
-            title.supportRichText = false;
+            title.richText = false;
             if (accountLabel) accountLabel.text = AccountLabel(current);
             status.text = message;
-            status.supportRichText = false;
+            status.richText = false;
             for (var i = 0; i < labels.Length; i++)
             {
                 var shown = i < choices.Length;
                 labels[i].text = shown ? choices[i] : "";
-                labels[i].supportRichText = false;
+                labels[i].richText = false;
                 if (buttons[i]) buttons[i].gameObject.SetActive(shown);
             }
             if (qr) qr.gameObject.SetActive(current == View.Pair && qrTexture);

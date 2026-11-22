@@ -2,12 +2,25 @@
 
 ## Current build
 
-Implementation revision: uncommitted asset, UI and TV pass on top of `0e0bb0b`, 20 November 2026. Earlier wearer-tested revision `f088259`. Open this repository directly in Unity 6000.3.19f1. [Build and test commands](AGENTS.md) · [Drive setup](DriveService/README.md) · [Security boundaries](SECURITY.md)
+Implementation revision: branch `premium-pass`, M1 (playback engine, speakers and UI system), 22 November 2026. Earlier wearer-tested revision `f088259`. Open this repository directly in Unity 6000.3.19f1. [Build and test commands](AGENTS.md) · [Drive setup](DriveService/README.md) · [Security boundaries](SECURITY.md)
 
 | Edition | Private Drive connection | APK size | SHA-256 |
 | --- | --- | ---: | --- |
-| Installed wired pilot | Trusted development headset and PC, USB | 164,193,042 | `175EBC92DD931618B71B9A047FAFF65E5FC5D9DAD59F3C90566DB91F4CBCCEC5` |
+| Installed wired pilot | Trusted development headset and PC, USB | 177,177,175 | `BC27151B0CFEA04918994951B778405E086DDC69627DA88DCF7788A10763BD22` |
 | Default Android build (not rebuilt after the asset pass) | Requires a configured HTTPS companion for Drive | 130,395,997 | `5F837C6E26ACD57A610E14B470E132273FB77034041CF6B2C4C7D763FDB29AE4` |
+
+## Premium pass M1: playback engine and room speakers, 22 November 2026
+
+Plan: `premium-pass` milestones M1 to M6 (engine and speakers, curved display and Ambilight, UI system, channel guide and private 18+ playlists, own media and OTT, CC0 models). ani-cli is excluded because it scrapes unlicensed streams.
+
+- [x] Media3 1.11.1 ExoPlayer (`Assets/Plugins/Android/DvrPlayer.java`, dependencies added by `DvrGradle`) replaces Android MediaPlayer for live, streamed film and Drive playback. Video still reaches the native SurfaceTexture copy. Drive requests keep the bearer on the companion host and refuse cross-host redirects.
+- [x] Decoded audio is mirrored into a shared buffer with input PTS and the audio clock. The device output is muted, and `AudioBridge` resamples the programme to the frame on screen. The bundled film reaches the same path through `AudioTap`.
+- [x] Six procedural speakers (L, R, C, two surrounds, sub) with Meta XR Audio HRTF, ray and hand grab, and station-relative positions saved per speaker. `Speakers:` on the transport row cycles Stereo, 5.1 and Headphones.
+- [x] `DvrBuild.CheckAudioBridge` passes (one mix per tick, amplitude, no clicks, silence after detach). It caught two bugs: a negative ring index at start-up and inconsistent results between speakers for an unprimed tick. Unity 6 needs `allowUnsafeCode` for one buffer-address helper.
+- [x] **Device result: 48 passes, 3 failures.** Red Bull, Real Madrid, Sansad 1, DW and the bundled film reach the speakers. DD News now plays on Media3 (it never did on MediaPlayer) but stalled in this run; Sansad 2 measured silence (it passed the run before); Sita's stereo AAC measured silence in the 4 s after a 32 s start. The probe now waits 8 s for sound.
+- [x] Fixed on device: Media3 reported the video size only after a frame reached the surface, while Unity waited for the size before attaching it (now read from the selected track); Unity's device-default audio rate was 24 kHz (pinned to 48 kHz); a 512-frame DSP buffer made Meta XR Audio fail with error 2001 (back to 1024). First-frame limits: 20 s live, 10 s while flipping, 45 s for films.
+- [x] UI system: TextMeshPro with Anton (display, tracked, uppercase buttons) and Atkinson Hyperlegible (reading), one palette with a single marquee accent, rounded 9-slice plates, an even 10 mm grid on the control bar, rich text off for untrusted names, Noto system fallbacks for Indic, Arabic and CJK names. TMP Essential Resources are committed (unpacked from com.unity.ugui; the editor import is asynchronous in batch mode).
+- [x] Speakers: Meta room acoustics (living room, or cinema hall in Immersive), per-speaker acoustic sends, and a level ring that glows with each speaker's signal.
 
 ## TV, apps and animation pass, 20 November 2026
 
@@ -48,6 +61,7 @@ The wearer approved the DVD models, cinema picture and playback quality. Their t
 
 ## Resume here
 
+0. **Wearer listen.** Lip-sync on Red Bull TV, moving speakers, 5.1 and Headphones, Immersive reverb. Then M2: curved screen, AI 2D-to-3D video and SBS files, Ambilight (plan file).
 0. **TV check.** Load Indian TV, flip with the thumbstick and CH + / CH -, cycle categories, and try Open in another player with VLC installed. Rerun `Start-WiredPilot.ps1` after every Unity build before using Personal.
 0. **Asset pass review.** Wear the headset and check the new fascia layout, disc shading and metal finish. Rebuild the default edition and record its hash. Investigate the archive.org redirect and the DD News stream on the headset (MediaPlayer -1004).
 1. **Wearer check.** In the usual seat, press X, use Discs and Eject from the floating panel, and confirm table clearance and text size. Use Deck height to adjust the physical model if needed.

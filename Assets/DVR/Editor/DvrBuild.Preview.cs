@@ -53,14 +53,14 @@ public static partial class DvrBuild
             {
                 retryShown = true;
                 t.gameObject.SetActive(true);
-                t.GetComponentInChildren<UnityEngine.UI.Text>().text = "Retry connection";
+                t.GetComponentInChildren<TMPro.TMP_Text>().text = "Retry connection";
             }
         }
-        foreach (var text in Object.FindObjectsByType<UnityEngine.UI.Text>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+        foreach (var text in Object.FindObjectsByType<TMPro.TMP_Text>(FindObjectsInactive.Include, FindObjectsSortMode.None))
         {
             if (text.name == "Disc library") text.text = "Personal · Google";
             if (text.name == "Google Drive" ) text.text = "Connection unavailable";
-            if (text.name != "" || text.transform.parent.name != "Source controls" || text.alignment != TextAnchor.UpperLeft) continue;
+            if (text.name != "" || text.transform.parent.name != "Source controls" || text.alignment != TMPro.TextAlignmentOptions.TopLeft) continue;
             text.gameObject.SetActive(true);
             text.text = "Start the DVR companion on your PC and reconnect Quest by USB.";
             text.rectTransform.anchoredPosition = new Vector2(-348, 8);

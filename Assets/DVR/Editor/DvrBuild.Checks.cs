@@ -39,8 +39,58 @@ public static partial class DvrBuild
         Debug.Log("[DVR] Playlist parser checks passed");
     }
 
+    // Run with: unity run . -- -executeMethod DvrBuild.CheckAudioBridge
+    [MenuItem("DVR/Check audio bridge")]
+    public static void CheckAudioBridge()
+    {
+        AudioBridge.Configure();
+        var rate = AudioSettings.outputSampleRate;
+        var ring = new ManagedRing();
+        AudioBridge.AttachManaged(ring);
+        AudioBridge.Volume = 1;
+        const int block = 512;
+        var input = new float[block * 2];
+        var phase = 0.0;
+        var dsp = 0.0;
+        float peak = 0, worstJump = 0, last = float.NaN;
+        var filledBlocks = 0;
+        for (var b = 0; b < 400; b++)
+        {
+            for (var i = 0; i < block; i++)
+            {
+                var v = (float)(0.5 * Math.Sin(phase));
+                phase += 2 * Math.PI * 440 / rate;
+                input[i * 2] = v;
+                input[i * 2 + 1] = -v;
+            }
+            ring.Write(input, 2);
+            dsp += (double)block / rate;
+            // Two speakers asking for the same tick must get the same block.
+            var first = AudioBridge.Block(dsp, block, out var l, out var r);
+            var again = AudioBridge.Block(dsp, block, out var l2, out _);
+            Expect(first == again && ReferenceEquals(l, l2), "one mix per DSP tick");
+            if (!first || b < 10) continue;
+            filledBlocks++;
+            for (var i = 0; i < block; i++)
+            {
+                peak = Mathf.Max(peak, Mathf.Abs(l[i]));
+                Expect(Mathf.Abs(l[i] + r[i]) < 1e-4f, "left and right stay separate");
+                if (!float.IsNaN(last)) worstJump = Mathf.Max(worstJump, Mathf.Abs(l[i] - last));
+                last = l[i];
+            }
+        }
+        AudioBridge.DetachManaged(ring);
+        // A 440 Hz sine at amplitude 0.5 moves at most 2*pi*440*0.5/rate per sample.
+        var maxStep = (float)(2 * Math.PI * 440 * 0.5 / rate) * 1.5f;
+        Expect(filledBlocks > 350, $"steady output once primed ({filledBlocks} blocks)");
+        Expect(peak > 0.45f && peak < 0.55f, $"amplitude preserved (peak {peak:0.000})");
+        Expect(worstJump < maxStep, $"no clicks across blocks (largest step {worstJump:0.0000}, limit {maxStep:0.0000})");
+        Expect(!AudioBridge.Block(dsp + 1, block, out _, out _), "silent once detached");
+        Debug.Log($"[DVR] Audio bridge checks passed at {rate} Hz");
+    }
+
     private static void Expect(bool condition, string message)
     {
-        if (!condition) throw new InvalidOperationException("Playlist parser check failed: " + message);
+        if (!condition) throw new InvalidOperationException("DVR check failed: " + message);
     }
 }

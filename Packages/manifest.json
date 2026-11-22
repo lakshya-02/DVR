@@ -40,6 +40,7 @@
     "com.unity.ugui": "2.0.0",
     "com.meta.xr.sdk.core": "209.0.0",
     "com.meta.xr.sdk.interaction.ovr": "209.0.0",
-    "com.unity.xr.openxr": "1.16.1"
+    "com.unity.xr.openxr": "1.16.1",
+    "com.meta.xr.sdk.audio": "209.0.0"
   }
 }

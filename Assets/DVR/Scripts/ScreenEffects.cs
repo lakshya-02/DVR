@@ -1,4 +1,5 @@
 using System.Collections;
+using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -12,7 +13,7 @@ namespace DVR
         [SerializeField] private RawImage staticNoise;
         [SerializeField] private Image powerLine;
         [SerializeField] private CanvasGroup banner;
-        [SerializeField] private Text bannerNumber, bannerName, bannerDetail;
+        [SerializeField] private TMP_Text bannerNumber, bannerName, bannerDetail;
 
         private bool hadPicture;
         private bool tuning;

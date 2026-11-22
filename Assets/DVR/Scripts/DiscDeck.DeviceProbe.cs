@@ -207,7 +207,7 @@ namespace DVR
             ProbeCheck(!Television.HasPicture && controlsVisible, "film EOF restored the controls");
             if (!controlsVisible) scene.reveal.onClick.Invoke();
             scene.rows[0].onClick.Invoke();
-            yield return Until(() => Television.HasPicture, 28);
+            yield return Until(() => Television.HasPicture, 50);
             Television.SeekRelative(34);
             yield return new WaitForSecondsRealtime(1.5f);
             if (capture && ProbeCheck(Television.HasPicture, "offline picture available for opt-in stereo capture"))
@@ -292,11 +292,15 @@ namespace DVR
 
         private IEnumerator CheckFrames(string label)
         {
-            yield return Until(() => Television.HasPicture, 28);
+            yield return Until(() => Television.HasPicture, 50);
             var start = Television.DecodedFrames;
             yield return new WaitForSecondsRealtime(1.25f);
             ProbeCheck(Television.HasPicture && Television.DecodedFrames > start,
                 $"{label} advanced video ({start} to {Television.DecodedFrames} frames)");
+            if (!Television.HasPicture) yield break;
+            yield return Until(() => AudioBridge.Level > 0.0005f, 8);
+            ProbeCheck(AudioBridge.Active && AudioBridge.Level > 0.0005f,
+                $"{label} sound reached the room speakers (level {AudioBridge.Level:0.0000})");
         }
 
         private static IEnumerator Until(Func<bool> ready, float seconds)
