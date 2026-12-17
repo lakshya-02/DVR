@@ -3,16 +3,14 @@ using UnityEngine;
 
 namespace DVR
 {
-    // The projection surface: a grid that can be flat or wrap around the viewer, shows the video
-    // letterboxed, selects each eye's half of a 3D file, and lifts toward the viewer by a depth map.
+    // A flat or curved grid with letterboxed video and depth-map relief.
     [RequireComponent(typeof(MeshFilter), typeof(MeshRenderer))]
     public sealed class ScreenSurface : MonoBehaviour
     {
-        public enum Curve { Flat, Curved, Wrap }
-        public enum Layout { Mono, SideBySide, TopBottom }
+        public enum Curve { Flat, Curved }
 
         private const int Columns = 96, Rows = 54;
-        private static readonly float[] Angles = { 0f, 45f, 110f };   // total arc in degrees
+        private static readonly float[] Angles = { 0f, 45f };
 
         [SerializeField] private float width = 1.04f, height = 0.585f;
         [SerializeField] private Renderer[] flatFrame;
@@ -23,7 +21,6 @@ namespace DVR
         private static readonly int VisibleId = Shader.PropertyToID("_Visible");
         private static readonly int ContentAspectId = Shader.PropertyToID("_ContentAspect");
         private static readonly int ScreenAspectId = Shader.PropertyToID("_ScreenAspect");
-        private static readonly int LayoutId = Shader.PropertyToID("_Layout");
         private static readonly int DepthAmountId = Shader.PropertyToID("_DepthAmount");
 
         private Material material;
@@ -36,7 +33,6 @@ namespace DVR
         private readonly List<Vector3> vertices = new(), normals = new();
 
         public Curve Shape { get; private set; }
-        public Layout StereoLayout { get; private set; }
         /// <summary>How far the edges come toward the viewer, in local units.</summary>
         public float Sag { get; private set; }
 
@@ -66,7 +62,7 @@ namespace DVR
             mesh.MarkDynamic();
             GetComponent<MeshFilter>().sharedMesh = mesh;
             if (overlay) overlayRest = overlay.localPosition.z;
-            Shape = (Curve)Mathf.Clamp(PlayerPrefs.GetInt("dvr.screen.curve", 0), 0, 2);
+            Shape = (Curve)Mathf.Clamp(PlayerPrefs.GetInt("dvr.screen.curve", 0), 0, 1);
             angle = targetAngle = Angles[(int)Shape];
             Build();
             Visible = false;
@@ -79,12 +75,6 @@ namespace DVR
             PlayerPrefs.SetInt("dvr.screen.curve", (int)Shape);
             PlayerPrefs.Save();
             return Shape;
-        }
-
-        public void SetLayout(Layout layout)
-        {
-            StereoLayout = layout;
-            Mat.SetFloat(LayoutId, (int)layout);
         }
 
         private void Update()

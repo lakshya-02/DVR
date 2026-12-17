@@ -36,6 +36,10 @@ public static partial class DvrBuild
         var byCountry = IptvPlaylist.Parse(categoryPlaylist);
         Expect(byCountry[0].Group == "DE" && byCountry[1].Group == "Other", "single-group playlists group by country");
         Expect(IptvPlaylist.Parse(null).Count == 0 && IptvPlaylist.Parse("garbage").Count == 0, "tolerates empty input");
+        var commas = IptvPlaylist.Parse("#EXTM3U\n#EXTINF:-1 group-title=\"News, Talk\",Station, International\nhttps://example.test/station.m3u8\n");
+        Expect(commas.Count == 1 && commas[0].Name == "Station, International", "preserves commas in channel names");
+        Expect(IptvPlaylist.Matches(commas[0], "INTERNATIONAL") && IptvPlaylist.Matches(new ChannelCatalog.Channel("Station", "https://example.test", "Talk"), "talk")
+            && !IptvPlaylist.Matches(commas[0], "missing"), "searches names and categories without case sensitivity");
         Debug.Log("[DVR] Playlist parser checks passed");
     }
 
@@ -129,5 +133,38 @@ public static partial class DvrBuild
     private static void Expect(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException("DVR check failed: " + message);
+    }
+
+    public static void CheckPlaybackConfiguration()
+    {
+        var apis = PlayerSettings.GetGraphicsAPIs(BuildTarget.Android);
+        Expect(apis.Length == 1 && apis[0] == UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3,
+            "native SurfaceTexture bridge requires GLES3");
+        if (EditorUserBuildSettings.activeBuildTarget == BuildTarget.Android)
+            Expect(!PlayerSettings.graphicsJobs, "native video requires graphics jobs disabled");
+        var audio = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/AudioManager.asset")[0]);
+        Expect(audio.FindProperty("m_SampleRate").intValue == 48000 && audio.FindProperty("m_DSPBufferSize").intValue == 1024,
+            "Meta spatial audio uses 48 kHz and 1024-frame buffers");
+        Expect(UnityEngine.Object.FindObjectsByType<OVRCameraRig>(FindObjectsInactive.Include, FindObjectsSortMode.None).Length == 1,
+            "one tracked camera rig");
+        var surface = UnityEngine.Object.FindAnyObjectByType<ScreenSurface>();
+        Expect(Enum.GetValues(typeof(ScreenSurface.Curve)).Length == 2, "only Flat and Curved screen shapes");
+        var controls = GameObject.Find("Transport and room controls");
+        var mainButtons = 0;
+        foreach (Transform child in controls.transform) if (child.GetComponent<UnityEngine.UI.Button>()) mainButtons++;
+        Expect(mainButtons == 6, "six primary controls; setup controls are nested");
+        foreach (var point in new[] { Vector3.zero, new Vector3(-0.25f, 0.12f, 0), new Vector3(0.25f, -0.12f, 0) })
+        {
+            var target = surface.transform.TransformPoint(point);
+            var ray = new Ray(target - surface.transform.forward, surface.transform.forward);
+            foreach (var renderer in surface.transform.parent.GetComponentsInChildren<MeshRenderer>())
+                if (renderer.transform != surface.transform)
+                    Expect(!renderer.bounds.IntersectRay(ray, out var distance) || distance >= 1,
+                        "screen aperture is not covered by " + renderer.name);
+        }
+        foreach (var component in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            Expect(component.GetType().Name is not ("OVRDebugHeadController" or "OVRSceneSampleController" or "OVRPlayerController" or "OVRRuntimeController"),
+                "no sample camera/locomotion controller");
+        Debug.Log("[DVR] Playback configuration checks passed");
     }
 }

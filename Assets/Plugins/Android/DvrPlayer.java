@@ -137,7 +137,14 @@ public final class DvrPlayer {
             @Override public void onPlaybackStateChanged(int playbackState) {
                 if (playbackState == Player.STATE_READY) state = READY;
                 else if (playbackState == Player.STATE_ENDED) state = ENDED;
-                Log.i("DvrPlayer", "state " + playbackState);
+                String phase;
+                switch (playbackState) {
+                    case Player.STATE_BUFFERING: phase = "BUFFERING"; break;
+                    case Player.STATE_READY: phase = "READY"; break;
+                    case Player.STATE_ENDED: phase = "ENDED"; break;
+                    default: phase = "IDLE"; break;
+                }
+                Log.i("DvrPlayer", "Media3 state=" + phase);
             }
             @Override public void onPlayerError(PlaybackException e) {
                 error = e.getErrorCodeName();

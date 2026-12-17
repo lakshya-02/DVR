@@ -51,7 +51,7 @@ namespace DVR
                 "https://archive.org/download/Sita_Sings_the_Blues/Sita_Sings_the_Blues_480p_2150kbps.mp4"),
             new Disc("sports", "Live Sports", DiscKind.Sports, null, Iptv + "categories/sports.m3u",
                 new Channel("Red Bull TV · English", "https://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master_3360.m3u8"),
-                new Channel("Real Madrid TV · English", "https://rmtv.akamaized.net/hls/live/2043154/rmtv-en-web/bitrate_3.m3u8")),
+                new Channel("Real Madrid TV · English", "https://rmtv.akamaized.net/hls/live/2043154/rmtv-en-web/master.m3u8")),
             // NIC's master playlists use scheme-relative entries that Android MediaPlayer cannot load.
             new Disc("indian", "Indian TV", DiscKind.IndianTv, null, Iptv + "countries/in.m3u",
                 new Channel("Sansad TV 1 · Hindi / English", "https://playhls.media.nic.in/live/lstv/index.m3u8"),

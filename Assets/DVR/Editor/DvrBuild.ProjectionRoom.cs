@@ -25,7 +25,8 @@ public static partial class DvrBuild
         MakeScreen(station, camera, links);
         MakeConsole(station, camera, links);
         MakePanel(station, camera, links);
-        MakeControls(station, camera, links);
+        MakeControls(camera, links);
+        MakeStageControls(camera, links);
         MakeSpeakers(station, links);
 
         var session = new GameObject("Projection room session");
@@ -35,23 +36,21 @@ public static partial class DvrBuild
 
     private static void MakeScreen(Transform station, Camera camera, DiscDeck.SceneLinks links)
     {
-        var screen = Place("Television", station, new Vector3(0, 0.50f, 3.02f));
+        var screen = Place("Television", station, new Vector3(0, 0.28f, 1.9f));
         links.screen = screen;
         var shell = Finish("Black lacquer", 0x212020, 0.19f, 0.27f);
         var brass = Finish("Brushed bronze", 0x9D714A, 0.42f, 0.37f);
-        var frame = new[]
-        {
-            Profile(screen, "Slim screen frame", new Vector3(0, 0, 0.012f), new Vector3(1.055f, 0.601f, 0.029f), shell),
-            Profile(screen, "Bronze surround", new Vector3(0, 0, -0.003f), new Vector3(1.057f, 0.602f, 0.015f), brass),
-            Profile(screen, "Light absorbing border", new Vector3(0, 0, -0.009f), new Vector3(1.052f, 0.597f, 0.009f), shell),
-        };
+        var frame = new System.Collections.Generic.List<Renderer>();
+        AddScreenFrame(frame, screen, "Slim screen frame", 1.075f, 0.621f, 0.012f, 0.029f, shell);
+        AddScreenFrame(frame, screen, "Bronze surround", 1.057f, 0.602f, -0.003f, 0.015f, brass);
+        AddScreenFrame(frame, screen, "Light absorbing border", 1.052f, 0.597f, -0.009f, 0.009f, shell);
         // The picture is a real mesh so it can curve and carry AI depth; overlays stay on the canvas in front.
-        var surfaceObject = Place("Projection surface", screen, new Vector3(0, 0, -0.012f));
+        var surfaceObject = Place("Projection surface", screen, new Vector3(0, 0, -0.016f));
         surfaceObject.gameObject.AddComponent<MeshFilter>();
         surfaceObject.gameObject.AddComponent<MeshRenderer>().sharedMaterial = ScreenMaterial();
         var picture = surfaceObject.gameObject.AddComponent<ScreenSurface>();
-        var display = MakeCanvas("Display", screen, camera, new Vector3(0, 0, -0.014f), new Vector2(1040, 585), 0.001f);
-        picture.Configure(Array.ConvertAll(frame, part => (Renderer)part.GetComponent<MeshRenderer>()), display.transform);
+        var display = MakeCanvas("Display", screen, camera, new Vector3(0, 0, -0.020f), new Vector2(1040, 585), 0.001f);
+        picture.Configure(frame.ToArray(), display.transform);
         links.surface = picture;
         var snow = Ui<RawImage>(display.transform, "Tuning static", 0, 0, 1040, 585);
         snow.texture = StaticNoise();
@@ -108,9 +107,25 @@ public static partial class DvrBuild
         return material;
     }
 
+    private static void AddScreenFrame(System.Collections.Generic.List<Renderer> parts, Transform screen,
+        string name, float width, float height, float z, float depth, Material material)
+    {
+        // A bezel needs an aperture: a solid plate can hide both the flat and displaced picture.
+        const float innerWidth = 1.04f, innerHeight = 0.585f;
+        var side = (width - innerWidth) / 2;
+        var top = (height - innerHeight) / 2;
+        foreach (var sign in new[] { -1f, 1f })
+        {
+            parts.Add(Profile(screen, name + " horizontal " + sign, new Vector3(0, sign * (innerHeight + top) / 2, z),
+                new Vector3(width, top, depth), material).GetComponent<MeshRenderer>());
+            parts.Add(Profile(screen, name + " vertical " + sign, new Vector3(sign * (innerWidth + side) / 2, 0, z),
+                new Vector3(side, innerHeight, depth), material).GetComponent<MeshRenderer>());
+        }
+    }
+
     private static void MakeConsole(Transform station, Camera camera, DiscDeck.SceneLinks links)
     {
-        var console = Place("Projection shelf", station, new Vector3(0, -0.38f, 0.435f));
+        var console = Place("Projection shelf", station, new Vector3(0, -0.38f, 0.8f));
         links.shelf = console;
         var wood = Finish("Walnut", 0xAA6842, 0.03f, 0.30f, Grain());
         var brass = Finish("Brushed bronze", 0x9D714A, 0.42f, 0.37f);
@@ -262,6 +277,7 @@ public static partial class DvrBuild
         links.youtube = MakeButton(panel.transform, "YouTube", -430, -94, 155, 46);
         links.hotstar = MakeButton(panel.transform, "JioHotstar", -266, -94, 155, 46);
         links.externalPlayer = MakeButton(panel.transform, "Open in another player", -348, -94, 320, 46);
+        links.performance = MakeButton(panel.transform, "Afterglow   /   Live 3D show", 173, -90, 656, 48);
         links.qr = Ui<RawImage>(panel.transform, "Drive pairing QR", 406, 4, 157, 157);
         links.qr.raycastTarget = false;
         links.qr.gameObject.SetActive(false);
@@ -284,114 +300,133 @@ public static partial class DvrBuild
         return row;
     }
 
-    private static void MakeControls(Transform station, Camera camera, DiscDeck.SceneLinks links)
+    private static void MakeStageControls(Camera camera, DiscDeck.SceneLinks links)
     {
-        var controls = MakeCanvas("Transport and room controls", station, camera, new Vector3(0, -0.39f, 1.22f),
-            new Vector2(1056, 148), 0.001f);
-        Plate(controls.transform, "Control plate", 0, 0, 1056, 148, Night, 18);
-        ImageAt(controls.transform, "Marquee edge", 0, 72, 1008, 2, new Color(Marquee.r, Marquee.g, Marquee.b, 0.7f));
+        links.stageShader = AssetDatabase.LoadAssetAtPath<Shader>(Root + "/EditorSupport/Afterglow.shader");
+        if (!links.stageShader) throw new InvalidOperationException("Missing Afterglow shader");
+        var panel = MakeCanvas("Stage doorway", null, camera, Vector3.zero, new Vector2(260,60), .0016f);
+        links.door = MakeButton(panel.transform, "Step inside", 0, 0, 258, 58);
+        UseControlOverlay(panel);
+        QuickActionsAPI.AddRayCanvasInteraction(panel.gameObject);
+        panel.gameObject.SetActive(false);
+
+        var fade = MakeCanvas("Stage fade", links.head, camera, Vector3.forward*.35f, new Vector2(3,3), 1);
+        fade.sortingOrder = 32000;
+        links.fade = ImageAt(fade.transform, "Curtain", 0, 0, 3, 3, Color.black);
+        links.fade.raycastTarget = false;
+        UseControlOverlay(fade);
+        links.fade.enabled = false;
+    }
+
+    private static void MakeControls(Camera camera, DiscDeck.SceneLinks links)
+    {
+        var controls = MakeCanvas("Transport and room controls", links.screen, camera, new Vector3(0, -0.22f, -0.04f),
+            new Vector2(1000, 104), 0.0008f);
+        Plate(controls.transform, "Control plate", 0, 0, 1000, 104, Night, 18);
         var t = controls.transform;
-        const float top = 34, bottom = -36, tall = 54, low = 52, left = -528 + Pad;
-        Row(left,
-            ((c, w) => links.discLibrary = MakeButton(t, "Discs", c, top, w, tall), 92),
-            ((c, w) => links.room = MakeButton(t, "Immersive", c, top, w, tall), 122),
-            ((c, w) => links.curve = MakeButton(t, "Flat", c, top, w, tall), 96),
-            ((c, w) => links.stereo = MakeButton(t, "3D off", c, top, w, tall), 96),
-            ((c, w) => links.recenter = MakeButton(t, "Recenter", c, top, w, tall), 108),
-            ((c, w) => links.move = MakeButton(t, "Move screen", c, top, w, tall), 124),
-            ((c, w) => links.deckHeight = MakeButton(t, "Deck height", c, top, w, tall), 118),
-            ((c, w) => links.hide = MakeButton(t, "Hide", c, top, w, tall), 76),
-            ((c, w) => links.panelEject = MakeButton(t, "Eject", c, top, w, tall), 96));
+        Row(-454,
+            ((c, w) => links.discLibrary = MakeButton(t, "Library", c, 12, w, 54), 150),
+            ((c, w) => links.rewind = MakeButton(t, "-10s", c, 12, w, 54), 120),
+            ((c, w) => links.pause = MakeButton(t, "Play / Pause", c, 12, w, 54), 170),
+            ((c, w) => links.forward = MakeButton(t, "+10s", c, 12, w, 54), 120),
+            ((c, w) => links.room = MakeButton(t, "Immersive", c, 12, w, 54), 150),
+            ((c, w) => links.settings = MakeButton(t, "Settings", c, 12, w, 54), 150));
+        links.footer = Label(t, "B / Y: controls   |   X: recenter screen", 0, -31, 950, 28, 17, Muted, TextAnchor.MiddleCenter);
+
+        var settings = MakeCanvas("Cinema settings", t, camera, new Vector3(0, 160, 0), new Vector2(1000, 160), 1);
+        Plate(settings.transform, "Settings plate", 0, 0, 1000, 160, Night, 16);
+        Row(-414,
+            ((c, w) => links.stereo = MakeButton(settings.transform, "3D off", c, 32, w, 50), 140),
+            ((c, w) => links.curve = MakeButton(settings.transform, "Flat", c, 32, w, 50), 120),
+            ((c, w) => links.sound = MakeButton(settings.transform, "Speaker setup", c, 32, w, 50), 180),
+            ((c, w) => links.move = MakeButton(settings.transform, "Position screen", c, 32, w, 50), 190),
+            ((c, w) => links.recenter = MakeButton(settings.transform, "Recenter", c, 32, w, 50), 150));
+        Row(-313,
+            ((c, w) => links.quieter = MakeButton(settings.transform, "Vol -", c, -30, w, 50), 100),
+            ((c, w) => links.volumeLabel = Label(settings.transform, "100%", c, -30, w, 50, 22, Paper, TextAnchor.MiddleCenter), 80),
+            ((c, w) => links.louder = MakeButton(settings.transform, "Vol +", c, -30, w, 50), 100),
+            ((c, w) => links.panelEject = MakeButton(settings.transform, "Eject", c, -30, w, 50), 140),
+            ((c, w) => links.hide = MakeButton(settings.transform, "Hide controls", c, -30, w, 50), 170));
         StyleEject(links.panelEject);
-        Row(left,
-            ((c, w) => links.footer = Label(t, "Pick a disc with the ray or place it on the tray.", c, bottom, w, 60, 17, Muted, TextAnchor.MiddleLeft), 246),
-            ((c, w) => links.sound = MakeButton(t, "Speakers: Stereo", c, bottom, w, low), 150),
-            ((c, w) => links.rewind = MakeButton(t, "−10s", c, bottom, w, low), 86),
-            ((c, w) => links.pause = MakeButton(t, "Pause / Play", c, bottom, w, low), 136),
-            ((c, w) => links.forward = MakeButton(t, "+10s", c, bottom, w, low), 86),
-            ((c, w) => links.quieter = MakeButton(t, "Vol −", c, bottom, w, low), 86),
-            ((c, w) => links.volumeLabel = Label(t, "100%", c, bottom, w, low, 22, Paper, TextAnchor.MiddleCenter, emphasis: true), 62),
-            ((c, w) => links.louder = MakeButton(t, "Vol +", c, bottom, w, low), 86));
-        // Units read better in lower case: "−10s", not "−10S". CH − / CH + are unaffected.
+        UseControlOverlay(settings);
+        QuickActionsAPI.AddRayCanvasInteraction(settings.gameObject);
+        links.settingsPanel = settings.gameObject;
+        settings.gameObject.SetActive(false);
+
+        var speakers = MakeCanvas("Speaker settings", t, camera, new Vector3(0, 160, 0), new Vector2(1000, 160), 1);
+        Plate(speakers.transform, "Speaker plate", 0, 0, 1000, 160, Night, 16);
+        Label(speakers.transform, "Grab a speaker to move it. Screen speakers follow screen size. Settings closes this panel.", 0, 42, 950, 42, 17, Paper, TextAnchor.MiddleCenter);
+        links.speakerLayout = MakeButton(speakers.transform, "Screen speakers", -342, -26, 220, 48);
+        links.addSpeakers = MakeButton(speakers.transform, "Add pair", -96, -26, 180, 48);
+        links.removeSpeakers = MakeButton(speakers.transform, "Remove pair", 108, -26, 200, 48);
+        links.resetSpeakers = MakeButton(speakers.transform, "Reset positions", 342, -26, 230, 48);
+        UseControlOverlay(speakers);
+        QuickActionsAPI.AddRayCanvasInteraction(speakers.gameObject);
+        links.speakerPanel = speakers.gameObject;
+        speakers.gameObject.SetActive(false);
+
         foreach (var seek in new[] { links.rewind, links.forward })
             seek.GetComponentInChildren<TextMeshProUGUI>().fontStyle = FontStyles.Normal;
         UseControlOverlay(controls);
         QuickActionsAPI.AddRayCanvasInteraction(controls.gameObject);
-
-        var restore = MakeCanvas("Restore controls", station, camera, new Vector3(0, -0.39f, 1.22f),
-            new Vector2(198, 55), 0.001f);
+        var restore = MakeCanvas("Restore controls", links.screen, camera, new Vector3(0, -0.26f, -0.04f), new Vector2(198, 55), 0.0008f);
         links.floatingReveal = MakeButton(restore.transform, "Show controls", 0, 0, 188, 53);
         UseControlOverlay(restore);
         QuickActionsAPI.AddRayCanvasInteraction(restore.gameObject);
         restore.gameObject.SetActive(false);
     }
 
-    // Station-relative defaults: a pair beside the screen, centre below it, surrounds behind the seat.
+    // A stereo pair follows the screen; additional pairs are added from speaker settings.
     private static void MakeSpeakers(Transform station, DiscDeck.SceneLinks links)
     {
         var root = Place("Room speakers", station, Vector3.zero);
-        var layout = new (SpeakerOutput.Role role, Vector3 at, float size)[]
+        var outputs = new[]
         {
-            (SpeakerOutput.Role.Left, new Vector3(-1.85f, -0.05f, 2.8f), 1f),
-            (SpeakerOutput.Role.Right, new Vector3(1.85f, -0.05f, 2.8f), 1f),
-            (SpeakerOutput.Role.Centre, new Vector3(0, -0.62f, 2.85f), 0.8f),
-            (SpeakerOutput.Role.SurroundLeft, new Vector3(-1.5f, 0.15f, -0.5f), 0.75f),
-            (SpeakerOutput.Role.SurroundRight, new Vector3(1.5f, 0.15f, -0.5f), 0.75f),
-            (SpeakerOutput.Role.Sub, new Vector3(1.25f, -0.85f, 2.4f), 1.35f),
+            MakeSpeaker(root, SpeakerOutput.Role.Left, new Vector3(-0.72f, -0.15f, -0.15f)),
+            MakeSpeaker(root, SpeakerOutput.Role.Right, new Vector3(0.72f, -0.15f, -0.15f)),
         };
-        var outputs = new SpeakerOutput[layout.Length];
-        for (var i = 0; i < layout.Length; i++)
-            outputs[i] = MakeSpeaker(root, layout[i].role, layout[i].at, layout[i].size);
 
         var direct = new GameObject("Headphones output", typeof(AudioSource)).AddComponent<SpeakerOutput>();
         direct.transform.SetParent(root, false);
         direct.Configure(SpeakerOutput.Role.Headphones, null);
         links.speakers = root.gameObject.AddComponent<SpeakerRig>();
-        links.speakers.Configure(outputs, direct);
-
-        // One shoebox room model gives every speaker early reflections and reverb. DiscDeck resizes it
-        // between the living room and the immersive cinema hall.
-        links.acoustics = Place("Room acoustics", station, Vector3.zero).gameObject.AddComponent<MetaXRAudioRoomAcousticProperties>();
+        links.speakers.Configure(outputs, direct, links.screen);
     }
 
-    private static SpeakerOutput MakeSpeaker(Transform root, SpeakerOutput.Role role, Vector3 at, float size)
+    private static SpeakerOutput MakeSpeaker(Transform root, SpeakerOutput.Role role, Vector3 at)
     {
         var walnut = Finish("Walnut", 0xAA6842, 0.03f, 0.30f, Grain());
         var cloth = Finish("Speaker cloth", 0x1F1C1B, 0f, 0.08f);
         var graphite = Finish("Graphite", 0x3A3431, 0.11f, 0.20f);
         var brass = Finish("Brushed bronze", 0x9D714A, 0.42f, 0.37f);
-        var sub = role == SpeakerOutput.Role.Sub;
-        var box = sub ? new Vector3(0.30f, 0.30f, 0.30f) : new Vector3(0.20f, 0.34f, 0.22f) * size;
+        var box = new Vector3(0.20f, 0.34f, 0.22f);
 
         var speaker = Place($"Speaker {role}", root, at);
         // Front (local -Z) faces the seat at the station origin.
-        var away = Vector3.ProjectOnPlane(at, Vector3.up);
+        var away = new Vector3(at.x, 0, 1.9f + at.z);
         speaker.localRotation = Quaternion.LookRotation(away.sqrMagnitude > 0.01f ? away : Vector3.forward, Vector3.up);
         Profile(speaker, "Cabinet", Vector3.zero, box, walnut);
         Profile(speaker, "Grille baffle", new Vector3(0, 0, -box.z / 2 - 0.002f), new Vector3(box.x - 0.014f, box.y - 0.014f, 0.006f), cloth);
 
         var face = Quaternion.Euler(-90, 0, 0);
-        var woofer = sub ? 0.11f : 0.068f * size;
-        var wooferY = sub ? 0 : -box.y * 0.17f;
+        const float woofer = 0.068f;
+        var wooferY = -box.y * 0.17f;
         var surround = MeshAt(speaker, "Woofer surround", new Vector3(0, wooferY, -box.z / 2 - 0.006f),
-            RingMesh(sub ? "Sub surround" : "Woofer surround", woofer * 0.82f, woofer, 0.004f), graphite);
+            RingMesh("Woofer surround", woofer * 0.82f, woofer, 0.004f), graphite);
         surround.localRotation = face;
         var cone = MeshAt(speaker, "Woofer cone", new Vector3(0, wooferY, -box.z / 2 - 0.005f),
-            RingMesh(sub ? "Sub cone" : "Woofer cone", woofer * 0.2f, woofer * 0.82f, 0.003f), cloth);
+            RingMesh("Woofer cone", woofer * 0.2f, woofer * 0.82f, 0.003f), cloth);
         cone.localRotation = face;
         var cap = MeshAt(speaker, "Dust cap", new Vector3(0, wooferY, -box.z / 2 - 0.008f),
             RingMesh("Dust cap", 0f, 0.022f, 0.003f), graphite);
         cap.SetParent(cone, true);
-        if (!sub)
-        {
-            var tweeter = MeshAt(speaker, "Tweeter", new Vector3(0, box.y * 0.27f, -box.z / 2 - 0.006f),
-                RingMesh("Tweeter", 0.006f, 0.019f, 0.004f), brass);
-            tweeter.localRotation = face;
-        }
+        var tweeter = MeshAt(speaker, "Tweeter", new Vector3(0, box.y * 0.27f, -box.z / 2 - 0.006f),
+            RingMesh("Tweeter", 0.006f, 0.019f, 0.004f), brass);
+        tweeter.localRotation = face;
 
         // Level ring: glows with the speaker's own signal so each source reads as live from across the room.
         var glow = MeshAt(speaker, "Level ring", new Vector3(0, wooferY, -box.z / 2 - 0.0045f),
-            RingMesh(sub ? "Sub level ring" : "Level ring", woofer * 1.02f, woofer * 1.1f, 0.002f), SpeakerGlow());
+            RingMesh("Level ring", woofer * 1.02f, woofer * 1.1f, 0.002f), SpeakerGlow());
         glow.localRotation = face;
 
         var collider = speaker.gameObject.AddComponent<BoxCollider>();
@@ -402,9 +437,7 @@ public static partial class DvrBuild
         var acoustic = speaker.gameObject.AddComponent<MetaXRAudioSource>();
         acoustic.EnableSpatialization = true;
         acoustic.EnableAcoustics = true;
-        // Surrounds lean on the room for envelopment; the front stays drier for clear dialogue.
-        acoustic.ReverbSendDb = role is SpeakerOutput.Role.SurroundLeft or SpeakerOutput.Role.SurroundRight ? -1f
-            : role == SpeakerOutput.Role.Sub ? -12f : -5f;
+        acoustic.ReverbSendDb = -60f;
         // Ray grab lets the wearer push a speaker into a far corner of the room.
         QuickActionsAPI.AddRayGrabInteraction(speaker.gameObject);
         QuickActionsAPI.AddGrabInteraction(speaker.gameObject);

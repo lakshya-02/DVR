@@ -34,6 +34,9 @@ public static partial class DvrBuild
         OVRQuickActionsAPI.AddOVRInteractionRig();
         var rig = UnityEngine.Object.FindAnyObjectByType<OVRCameraRig>();
         if (rig == null) throw new InvalidOperationException("Meta interaction rig has no OVRCameraRig.");
+        foreach (var component in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (component.GetType().Name is "OVRDebugHeadController" or "OVRSceneSampleController" or "OVRPlayerController" or "OVRRuntimeController")
+                UnityEngine.Object.DestroyImmediate(component);
         var manager = rig.GetComponent<OVRManager>();
         var managerFields = new SerializedObject(manager);
         managerFields.FindProperty("_trackingOriginType").intValue = (int)OVRManager.TrackingOrigin.FloorLevel;
@@ -85,6 +88,9 @@ public static partial class DvrBuild
     {
         if (!File.Exists(ScenePath)) Assemble();
         else ConfigureAndroid();
+        CheckPlaylistParser();
+        CheckAudioBridge();
+        CheckPlaybackConfiguration();
         var args = Environment.GetCommandLineArgs();
         var outputAt = Array.IndexOf(args, "-buildOutput") + 1;
         var output = outputAt > 0 && outputAt < args.Length ? args[outputAt] : "Builds/DVR.apk";
@@ -148,9 +154,11 @@ public static partial class DvrBuild
         }
     }
 
-    private static void ConfigureOpenXR()
+    [MenuItem("DVR/Configure simulator OpenXR")]
+    public static void ConfigureSimulator() => ConfigureOpenXR(BuildTargetGroup.Standalone);
+
+    private static void ConfigureOpenXR(BuildTargetGroup target = BuildTargetGroup.Android)
     {
-        const BuildTargetGroup target = BuildTargetGroup.Android;
         if (!EditorBuildSettings.TryGetConfigObject(XRGeneralSettings.k_SettingsKey, out XRGeneralSettingsPerBuildTarget settings))
         {
             settings = ScriptableObject.CreateInstance<XRGeneralSettingsPerBuildTarget>();
@@ -167,12 +175,14 @@ public static partial class DvrBuild
         const string loader = "UnityEngine.XR.OpenXR.OpenXRLoader";
         if (!XRPackageMetadataStore.IsLoaderAssigned(loader, target)
             && !XRPackageMetadataStore.AssignLoader(general.Manager, loader, target))
-            throw new InvalidOperationException("Could not assign the Android OpenXR loader.");
+            throw new InvalidOperationException($"Could not assign the {target} OpenXR loader.");
 
         FeatureHelpers.RefreshFeatures(target);
         var openXR = OpenXRSettings.GetSettingsForBuildTargetGroup(target);
+        var subsampled = openXR.GetFeature<MetaXRSubsampledLayout>();
+        if (subsampled != null) { subsampled.enabled = false; EditorUtility.SetDirty(subsampled); }
         openXR.renderMode = OpenXRSettings.RenderMode.SinglePassInstanced;
-        Enable<MetaQuestFeature>(openXR);
+        if (target == BuildTargetGroup.Android) Enable<MetaQuestFeature>(openXR);
         Enable<MetaXRFeature>(openXR);
         Enable<OculusTouchControllerProfile>(openXR);
         Enable<MetaQuestTouchPlusControllerProfile>(openXR);

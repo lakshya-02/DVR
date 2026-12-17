@@ -1,6 +1,5 @@
 using System;
 using UnityEngine;
-using UnityEngine.UI;
 using UnityEngine.Video;
 
 namespace DVR
@@ -18,6 +17,10 @@ namespace DVR
         private bool waiting;
         private bool movie;
         private bool privateMedia;
+        private float startedAt, lastProgressAt, nextSampleAt;
+        private long lastFrame;
+        private bool stalled, diagnosticsPaused;
+        private string backend = "VideoPlayer";
         private float volume = 1f;
 #if UNITY_ANDROID && !UNITY_EDITOR
         private AndroidLiveVideo live;
@@ -25,6 +28,9 @@ namespace DVR
 #endif
 
         public bool HasDemo => demoClip != null;
+#if UNITY_EDITOR || (DEVELOPMENT_BUILD && UNITY_ANDROID)
+        internal bool FrameProgressStalled => stalled;
+#endif
         internal double PlaybackSeconds
         {
             get
@@ -81,6 +87,12 @@ namespace DVR
             movie = isMovie;
             privateMedia = !string.IsNullOrEmpty(bearer);
             report = onStatus;
+            startedAt = Time.realtimeSinceStartup;
+            backend = "VideoPlayer";
+#if UNITY_ANDROID && !UNITY_EDITOR
+            if (clip == null) backend = "Media3";
+#endif
+            Debug.Log($"[DVR playback] Connecting backend={backend}");
             // Streamed films may need a slow ranged read of a large MP4 index before the first frame.
             // Callers flipping channels pass a short timeout so dead channels skip like a TV.
             deadline = Time.realtimeSinceStartup + (timeout > 0 ? timeout : isMovie ? 45f : 20f);
@@ -99,7 +111,7 @@ namespace DVR
                 }
                 catch (Exception error)
                 {
-                    Fail("Channel unavailable. Try another.", error.Message);
+                    Fail("Channel unavailable. Try another.", error.GetType().Name);
                 }
 
                 return;
@@ -149,13 +161,13 @@ namespace DVR
             source.sendFrameReadyEvents = false;
             picture.Visible = true;
             audioOutput.mute = false;
-            Debug.Log($"[DVR] First video frame {frame}, {source.width}x{source.height}, audio tracks {source.audioTrackCount}");
+            LogFirstFrame();
             report?.Invoke("Playing");
         }
 
         private void OnError(VideoPlayer source, string error)
         {
-            if (source == player) Fail("Channel unavailable. Try another.", error);
+            if (source == player) Fail("Channel unavailable. Try another.", "VideoPlayer decode or input error");
         }
 
         private void OnEnded(VideoPlayer source)
@@ -170,6 +182,41 @@ namespace DVR
 #endif
             if (waiting && Time.realtimeSinceStartup >= deadline)
                 Fail("Connection timed out. Try another.", "First-frame deadline expired");
+            ObserveProgress();
+        }
+
+        private void LogFirstFrame()
+        {
+            ResetProgress();
+            Debug.Log($"[DVR playback] First frame backend={backend} startup={lastProgressAt - startedAt:F2}s frame={lastFrame}");
+        }
+
+        private void ResetProgress()
+        {
+            lastFrame = DecodedFrames;
+            lastProgressAt = nextSampleAt = Time.realtimeSinceStartup;
+            stalled = false;
+        }
+
+        private void ObserveProgress()
+        {
+            if (report == null || waiting || diagnosticsPaused || !HasPicture) return;
+            var now = Time.realtimeSinceStartup;
+            if (now < nextSampleAt) return;
+            nextSampleAt = now + .25f;
+            var frame = DecodedFrames;
+            if (frame != lastFrame)
+            {
+                if (stalled) Debug.Log($"[DVR playback] Frame progress resumed backend={backend} frame={frame}");
+                lastFrame = frame;
+                lastProgressAt = now;
+                stalled = false;
+            }
+            else if (!stalled && now - lastProgressAt >= 5f)
+            {
+                stalled = true;
+                Debug.LogWarning($"[DVR playback] No frame progress backend={backend} frame={frame} seconds={now - lastProgressAt:F1}");
+            }
         }
 
 #if UNITY_ANDROID && !UNITY_EDITOR
@@ -192,14 +239,14 @@ namespace DVR
                 picture.ContentAspect = live.Aspect;   // the screen shader letterboxes
                 picture.Visible = true;
                 if (live.AudioBuffer == IntPtr.Zero) live.SetDeviceVolume(volume);
-                Debug.Log($"[DVR] Android picture on projection screen {live.Texture.width}x{live.Texture.height}");
                 livePicture = true;
                 waiting = false;
+                LogFirstFrame();
                 report?.Invoke("Playing");
             }
             catch (Exception error)
             {
-                Fail("Channel unavailable. Try another.", error.Message);
+                Fail("Channel unavailable. Try another.", error.GetType().Name);
             }
         }
 #endif
@@ -218,17 +265,22 @@ namespace DVR
             if (live != null)
             {
                 live.TogglePause();
+                diagnosticsPaused = live.Paused;
+                ResetProgress();
                 report?.Invoke(live.Paused ? "Paused" : "Playing");
                 return;
             }
 #endif
-            if (player.isPlaying) { player.Pause(); report?.Invoke("Paused"); }
+            diagnosticsPaused = player.isPlaying;
+            if (diagnosticsPaused) { player.Pause(); report?.Invoke("Paused"); }
             else { player.Play(); report?.Invoke("Playing"); }
+            ResetProgress();
         }
 
         public void SeekRelative(float seconds)
         {
             if (!movie || !HasPicture) return;
+            ResetProgress();
 #if UNITY_ANDROID && !UNITY_EDITOR
             if (live != null) { live.Seek(seconds); return; }
 #endif
@@ -247,8 +299,9 @@ namespace DVR
         private void Fail(string message, string detail)
         {
             var callback = report;
+            var elapsed = Time.realtimeSinceStartup - startedAt;
             Stop();
-            Debug.LogWarning(privateMedia ? "[DVR] Private media playback failed." : $"[DVR] {detail}");
+            Debug.LogWarning($"[DVR playback] Failed backend={backend} elapsed={elapsed:F2}s reason={(privateMedia ? "Private media playback failed" : detail)}");
             callback?.Invoke(message);
         }
 
@@ -263,6 +316,7 @@ namespace DVR
             var previous = player;
             player = null;
             waiting = false;
+            diagnosticsPaused = stalled = false;
             report = null;
             if (picture != null)
             {

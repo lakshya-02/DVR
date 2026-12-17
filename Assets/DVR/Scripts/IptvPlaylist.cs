@@ -24,7 +24,13 @@ namespace DVR
                 var line = raw.Trim();
                 if (line.StartsWith("#EXTINF", StringComparison.Ordinal))
                 {
-                    var comma = line.LastIndexOf(',');
+                    var comma = -1;
+                    var quoted = false;
+                    for (var i = 0; i < line.Length; i++)
+                    {
+                        if (line[i] == '"') quoted = !quoted;
+                        else if (line[i] == ',' && !quoted) { comma = i; break; }
+                    }
                     name = comma >= 0 ? line.Substring(comma + 1).Trim() : null;
                     group = Attribute(line, "group-title");
                     var id = Attribute(line, "tvg-id");
@@ -58,6 +64,10 @@ namespace DVR
             return channels;
         }
 
+        public static bool Matches(ChannelCatalog.Channel channel, string term) => string.IsNullOrEmpty(term)
+            || channel.Name.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0
+            || channel.Group.IndexOf(term, StringComparison.OrdinalIgnoreCase) >= 0;
+
         private static string Attribute(string line, string key)
         {
             var start = line.IndexOf(key + "=\"", StringComparison.Ordinal);
@@ -89,6 +99,7 @@ namespace DVR
             }
 
             var text = request.downloadHandler.text;
+            if (Parse(text).Count == 0) { done(null); yield break; }
             try { File.WriteAllText(CachePath(id), text); }
             catch (IOException) { }
             done(text);

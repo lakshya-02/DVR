@@ -7,7 +7,8 @@ namespace DVR
     [RequireComponent(typeof(AudioSource))]
     public sealed class SpeakerOutput : MonoBehaviour
     {
-        public enum Role { Left, Right, Centre, SurroundLeft, SurroundRight, Sub, Headphones }
+        // Headphones keeps its serialized value from older scenes.
+        public enum Role { Left = 0, Right = 1, Headphones = 6 }
 
         [SerializeField] private Role role;
         [SerializeField] private Transform cone;
@@ -18,12 +19,13 @@ namespace DVR
         private MaterialPropertyBlock block;
         private float shown;
 
-        private float low;
         private float level;
         private Vector3 coneRest;
 
         public Role Channel => role;
         public float Level => level;
+        public float Gain { get; set; } = 1f;
+        public int CarrierChannels => GetComponent<AudioSource>().clip.channels;
 
         public void Configure(Role channel, Transform woofer, MeshRenderer ring = null)
         {
@@ -34,9 +36,10 @@ namespace DVR
 
         private void Awake()
         {
+            AudioBridge.Configure();
             var source = GetComponent<AudioSource>();
             // A silent looping clip keeps the source running; OnAudioFilterRead replaces its samples.
-            source.clip = AudioClip.Create("Speaker carrier", 1024, 1, AudioSettings.outputSampleRate, false);
+            source.clip = AudioClip.Create("Speaker carrier", 1024, role == Role.Headphones ? 2 : 1, AudioSettings.outputSampleRate, false);
             source.loop = true;
             source.playOnAwake = true;
             source.spatializePostEffects = true;
@@ -44,8 +47,8 @@ namespace DVR
             source.spatialBlend = spatial ? 1 : 0;
             source.spatialize = spatial && !string.IsNullOrEmpty(AudioSettings.GetSpatializerPluginName());
             source.rolloffMode = AudioRolloffMode.Logarithmic;
-            source.minDistance = role == Role.Sub ? 3f : 1.2f;
-            source.maxDistance = 20f;
+            source.minDistance = 10f;
+            source.maxDistance = 30f;
             source.dopplerLevel = 0;
             if (cone) coneRest = cone.localPosition;
         }
@@ -83,7 +86,7 @@ namespace DVR
             var sum = 0f;
             for (var i = 0; i < frames; i++)
             {
-                float a = l[i], b = r[i];
+                float a = l[i] * Gain, b = r[i] * Gain;
                 if (role == Role.Headphones && channels >= 2)
                 {
                     data[i * channels] = a;
@@ -97,12 +100,8 @@ namespace DVR
                 {
                     Role.Left => a,
                     Role.Right => b,
-                    Role.Centre => 0.5f * (a + b),
-                    Role.SurroundLeft => 0.7f * a - 0.2f * b,
-                    Role.SurroundRight => 0.7f * b - 0.2f * a,
-                    _ => low += 0.02f * (0.5f * (a + b) - low),
+                    _ => 0.5f * (a + b),
                 };
-                if (role == Role.Sub) s *= 2.2f;
                 for (var c = 0; c < channels; c++) data[i * channels + c] = s;
                 sum += s * s;
             }

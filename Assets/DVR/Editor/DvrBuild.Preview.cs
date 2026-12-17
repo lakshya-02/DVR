@@ -45,7 +45,7 @@ public static partial class DvrBuild
         {
             if (t.parent == null || t.parent.name != "Source controls") continue;
             var personalOnly = t.name is "Previous" or "Next" or "Search" or "Settings" or "Folders" or "Google Drive account";
-            var libraryOnly = t.name is "Netflix" or "Prime Video" or "YouTube" or "JioHotstar" or "Streaming apps"
+            var libraryOnly = t.name is "Netflix" or "Prime Video" or "YouTube" or "JioHotstar" or "Streaming apps" or "Afterglow   /   Live 3D show"
                 || System.Array.Exists(new[] { "Big Buck Bunny", "Sita Sings the Blues", "Personal Media", "Live Sports", "Indian TV", "World News" }, n => n == t.name);
             if (personalOnly) t.gameObject.SetActive(true);
             if (libraryOnly) t.gameObject.SetActive(false);

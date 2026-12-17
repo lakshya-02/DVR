@@ -35,11 +35,22 @@ namespace DVR
         // Main thread: Unity audio settings cannot be read from the audio thread.
         public static void Configure()
         {
+            var first = !logged;
+            if (!logged)
+            {
+                logged = true;
+                var config = AudioSettings.GetConfiguration();
+                if (config.sampleRate != 48000 || config.dspBufferSize != 1024)
+                {
+                    config.sampleRate = 48000;
+                    config.dspBufferSize = 1024;
+                    if (!AudioSettings.Reset(config)) Debug.LogWarning("[DVR] Requested audio configuration was unavailable.");
+                }
+            }
             outputRate = AudioSettings.outputSampleRate;
             AudioSettings.GetDSPBufferSize(out var buffer, out var count);
             outputLatency = (double)buffer * Mathf.Max(2, count) / Mathf.Max(1, outputRate);
-            if (logged) return;
-            logged = true;
+            if (!first) return;
             Debug.Log($"[DVR] Audio output {outputRate} Hz, buffer {buffer} x {count}, spatializer '{AudioSettings.GetSpatializerPluginName()}'");
         }
 
