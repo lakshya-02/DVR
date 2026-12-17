@@ -153,3 +153,7 @@ client_secret*.json
 /Assets/SceneDependencyCache*
 /Assets/StreamingAssets/RuntimeActionBindings.json
 /Assets/StreamingAssets/RuntimeActionBindings.json.meta
+
+# Local tooling configuration and SDK-generated XR Operator layer
+/.codex/
+/Assets/XR/APILayers~/

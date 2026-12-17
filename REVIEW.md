@@ -1,8 +1,66 @@
-# DVR · Quest 3 checkpoint
+# DVR Â· Quest 3 checkpoint
+
+## Repository cleanup - 17 December 2026
+
+The comparison starts from the verified Android fixture source snapshot at cd23982 plus the existing cinema, Afterglow, simulator and fixture work. The separate XR Operator and package experiment stayed in the original local checkout.
+
+- Removed the retired surround and subwoofer generator and DSP branches. Preserved the serialized headphone value (6), the stereo pair and extra-pair behavior. Removed four unused generated meshes and their meta files after checking their GUID references.
+- Consolidated the pilot plan into TODO.md and the duplicate tooling audit into the setup and evidence pages. Updated README, removed a machine-specific checkout path and ignored SDK-generated operator files.
+- Baseline and final local checks passed for the eight Drive tests, tooling, launcher and FFmpeg playback fixtures. Unity's Android development C# compilation reported zero CS warnings in the baseline build and in the final compiler recheck. The earlier cleanup APK build completed before the UTF-8 status correction, so it is not the final build artifact.
+- The first simulator run caught a corrupted text status. The corrected run passed the local MP4 timeout, pause, injected frame freeze and recovery. Cinema, depth, immersive and Afterglow walkthrough checks passed, including repeat entry and return. Unity found no missing scripts in the loaded scene or interaction prefab. Windows VideoPlayer still rejected HLS before its first frame.
+- Physical Quest verification remains pending. Next, run the four Android fixture scenarios and the wearer checks in TODO.md. Rerun the audio bridge check out of Play Mode pending the separate mixer investigation.
+
+## Android development fixtures - 17 December 2026
+
+Run instructions and evidence criteria are in [Playback fixtures](Docs/Tooling/PLAYBACK_FIXTURES.md). Use the development APK with a one-use marker and the dvr_fixture extra. Allowed values are all, timeout, channels, buffer and stall. The device origin is fixed to http://127.0.0.1:48848.
+
+- Development build passed in an isolated project copy with Unity 6000.3.19f1 and DvrBuild.RebuildWiredPilot. Local artifact Builds/DVR-Fixtures.apk (235,408,890 bytes), SHA-256 30D774CBBC3115D126CDE47442714B9C05B947859E00D41E81D44BB5468D835E. Verified APK v2 signature, launch activity, ARM64 bridge, IL2CPP probe strings and debug network policy allowing cleartext only to 127.0.0.1. Local logs are Logs/Android-Fixtures-build.log and Logs/Android-Fixtures-simulator.log.
+- Source and compiled assembly inspection confirmed the development-only Android entrypoint, permit and fixed URL. The Editor's artificial frame freeze is excluded from the Android player.
+- Mocked C# checks of the intent and fixture coroutines covered the absent marker, unknown input, one-shot reuse, all scenarios, individual selection, release failure and teardown. No Android runtime was involved.
+- Local HTTP checks with FFmpeg held both HLS decoders at 124 output frames for 5.5 seconds. The buffer scenario resumed to 576 frames on release. The stall route stayed at 124. AAC isolation, MP4 ranges, gate reset and the repository tooling checks passed.
+- Unity Windows / Meta XR Simulator 207.1 passed the shared timeout and MP4 checks, deliberate pause, injected freeze and recovery, and cinema baseline. Both HLS scenarios were unverified because VideoPlayer rejected them before playback.
+- Quest 3 pending. In January, run all scenarios over USB and compare Media3 state changes with the DVR frame diagnostics. Confirm the channel sequence by ear with room speakers and headphones.
+
+## Earlier Windows fixture checkpoint - 17 December 2026
+
+- Source and tooling: the launcher selected Meta XR Simulator 207.1 and worked with Unity 6000.3.19f1. Windows retained the Oculus OpenXR default before, during, and after the simulator run. The resolver checks passed for absent manifests and DLLs and numeric version ordering.
+- Local fixtures: FFmpeg verified left-only, right-only, silence, and HLS decoding from disk. Node verified HTTP byte ranges, the first-response timeout fixture, the releasable HLS gate, and the independent sustained stall gate.
+- Simulator: the first-frame timeout fired at 2.01 s and the local MP4 first frame arrived in 0.30 s. Deliberate pause raised no stall warning. An injected frame freeze produced one warning at 5.2 s and one recovery message. The existing film, screen shape, AI depth, Immersive, eject, and Afterglow preview checks passed. Windows VideoPlayer rejected the HLS fixture before its first frame. This run did not verify Media3 buffering.
+- Other checks: the managed audio bridge passed at 48 kHz in Edit Mode. A live Play Mode run failed its channel assertion while using the shared mixer. All eight mocked Drive tests and the repository tooling checks passed.
+- Physical-device verification: none for this batch. The 2 December entry below remains the older Quest checkpoint.
+
+See [playback fixture instructions](Docs/Tooling/PLAYBACK_FIXTURES.md) and the local Windows run log (Logs/DVR-Simulator.log). Next, exercise the loopback HLS and channel fixtures through the Android development probe when Quest access returns.
+
+## Current checkpoint - 2 December 2026
+
+Source: premium-pass at `cd23982` plus the working tree (uncommitted); generator, runtime controls, video depth, audio and IPTV changes. This checkpoint supersedes the historical mode/control descriptions below.
+
+Installed Quest 3 wired pilot: `Builds/DVR-Cinema-Fix.apk`, 262,946,869 bytes, SHA-256 `26A6BF21C7E978C6D44B56161D2D42CE1785C6CD50A79A39C155B6A39C76F278`.
+
+- Fixed flat-screen occlusion using a hollow bezel; wearer confirmed the picture on the prior bezel-fix build.
+- Six primary transport controls; setup controls nested under Settings. Only Flat/Curved and Off/AI depth remain. Right stick has no app binding; Meta system controls remain system-owned.
+- Deck starts 0.8 m ahead at tracking-floor height 0.75 m; room screen is 2 m wide at 1.9 m. Screen-anchored transport/reveal keep constant physical size. Immersive eases to a 4 m screen at 2.6 m, disables passthrough and hides deck/speaker models. X preserves deck world pose (not a persistent spatial anchor across launches).
+- Default stereo speaker pair follows screen position/width; optional pairs, grab positioning, reset and headphones are under speaker setup. Removed duplicate centre/surround mix and room reverb. Configure the audio device before creating carrier clips: device confirmed headphone carrier has two channels, spatial blend zero; room sources are mono spatial outputs.
+- IPTV parser/search/filter/load/error handling improved; Real Madrid uses the publisher master after its former variant returned 404. Public streams remain externally controlled.
+- Build passed parser, audio bridge and playback configuration checks. Scoped diff whitespace check passed. APK metadata contains neither runtime Unity.Pipeline nor retired stereo labels. Generated scene anchors and 0.8/1.9 m distances verified.
+- Installed and cold-launched on USB Quest 3. Licensed offline-film display probe: 18 passes, zero failures; video advanced with audio, add/remove speaker pairs and stereo headphones passed, deck stayed fixed, curve valid, AI produced 25 estimates in 15 seconds at 71 FPS average with valid output and valid restoration; complete blackout/deck hiding passed. No screenshots or room imagery captured. Local evidence: `.utmp/device-fix/placement-display.log` and `build.log`.
+- Earlier compact probe failed headphone-channel check; the current build passes after audio configuration precedes carrier creation. Earlier full public-stream probe was interrupted, with Sita timeout and the old Real Madrid variant failing; do not count it as a completed regression pass.
+
+Exact next action: wearer assesses the new seated deck/screen spacing, screen-anchored reveal/transport placement and dialogue clarity. Live playlist browsing and the changed Real Madrid master still need a fresh on-device acceptance check. Subjective spatial sound and comfort are not established by the automated signal checks. Default distribution APK was not rebuilt.
+
+## Cleanup checkpoint - 2 December 2026
+
+Applied the Ponytail skill: removed two unreferenced solid-bezel meshes (Profile 1057x602x15 and 1052x597x9) and their metadata after checking GUID references across Assets, Packages, ProjectSettings and Native. Removed the unused MakeControls station argument and temporary speaker-enable logging; refreshed stale runtime comments, the architecture map, Ambilight skill guidance, TODO and PLAN to match current controls and retired modes.
+
+Validation: Unity batch script compilation and DvrBuild.CheckPlaylistParser passed (`.utmp/device-fix/cleanup-compile.log`); Tools/Check-Tooling.ps1 passed all twelve skill references, runtime guard, eight Drive mocks and offline H.264/AAC inspection. Scoped diff whitespace check passed. No new APK was built or installed for this cleanup; the installed artifact/hash above still identifies the last device-tested build. Private data, build artifacts, rollback backups and diagnostic evidence were retained.
+
+Next: complete wearer placement/dialogue acceptance, then the pending live browsing/Real Madrid device check. Cleanup does not establish either result.
+
+## Historical builds (superseded)
 
 ## Current build
 
-Implementation revision: branch `premium-pass`, M1 (playback engine, speakers and UI system), 22 November 2026. Earlier wearer-tested revision `f088259`. Open this repository directly in Unity 6000.3.19f1. [Build and test commands](AGENTS.md) · [Drive setup](DriveService/README.md) · [Security boundaries](SECURITY.md)
+Implementation revision: branch `premium-pass`, M1 (playback engine, speakers and UI system), 22 November 2026. Earlier wearer-tested revision `f088259`. Open this repository directly in Unity 6000.3.19f1. [Build and test commands](AGENTS.md) Â· [Drive setup](DriveService/README.md) Â· [Security boundaries](SECURITY.md)
 
 | Edition | Private Drive connection | APK size | SHA-256 |
 | --- | --- | ---: | --- |
@@ -69,6 +127,8 @@ The wearer approved the DVD models, cinema picture and playback quality. Their t
 
 ## Resume here
 
+Planning checkpoint, 1 December 2026: see [TODO.md](TODO.md) for open work. Source baseline: premium-pass at cd23982. No new APK or device results were produced; fingerprints above remain historical. Next action: build and record a current wired-pilot baseline, then run wearer acceptance. Hosted Drive and private 18+ playlists are deferred.
+
 0. **Wearer 3D check.** Curve, 3D AI on Big Buck Bunny and a live channel, an SBS file. Then M2b Ambilight, and hide the AI warm-up behind disc loading.
 0. **Wearer listen.** Lip-sync on Red Bull TV, moving speakers, 5.1 and Headphones, Immersive reverb. Then M2: curved screen, AI 2D-to-3D video and SBS files, Ambilight (plan file).
 0. **TV check.** Load Indian TV, flip with the thumbstick and CH + / CH -, cycle categories, and try Open in another player with VLC installed. Rerun `Start-WiredPilot.ps1` after every Unity build before using Personal.
@@ -95,3 +155,7 @@ The earlier automated probe on Quest 3 reported **41 passes, zero failures**. It
 Separate left-eye and right-eye screenshots contain the film projected in the scene. The probe verified passthrough, insertion with an occupied tray, an unavailable stream, switching channels, ejection during loading and playback, end-of-film recovery, pause, seek, volume, recentering and switching screen sizes. Guardian and proximity sensing were restored after bench testing.
 
 Six mocked Drive integration tests passed. They cover Google OAuth, paging and search, range requests, access revocation, and the development-only USB loopback restriction. The connected headset separately initiated a real pairing, and its PC companion completed the Google consent callback. Credentials, pairing codes, private movie titles and room imagery are excluded from the source handoff.
+
+## Tooling checkpoint - 1 December 2026
+
+Source baseline cd23982 plus the uncommitted tooling changes documented in [tooling setup](Docs/Tooling/TOOLING_SETUP.md). Added pinned Unity Pipeline 1.0.1, twelve project skills, two local validation/measurement scripts and tooling reports. Live Unity 6000.3.19f1: playlist parser, audio bridge (48 kHz) and depth model (spread 0.120, desktop CPU 403 ms) passed. Eight Drive mock tests and skill validation passed. Existing Meta AgentBridge port collision remains separate from the working Pipeline connection. No APK/native rebuild was performed; fingerprints above are unchanged historical evidence. No Quest was connected, so no new device or wearer result is claimed. Next action: connect the trusted Quest, record its OS and current pilot APK hash, and run the existing offline display probe before profiling runtime changes.

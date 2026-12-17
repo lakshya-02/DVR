@@ -1,17 +1,22 @@
 # DVR
 
-DVR is a mixed-reality cinema for Meta Quest 3. Pick up a disc and put it in the player, or point a controller at a disc in the floating library. Films and live TV play on a screen in your room. Personal lets you browse Google Drive through a companion or open Netflix and Prime Video in their official web players.
+DVR is a mixed-reality cinema prototype for Meta Quest 3. Insert a virtual disc with a tracked controller or choose a source from the library.
 
-## Open the project
+## What works
 
-Add this repository's root folder to Unity Hub. Install the editor version in `ProjectSettings/ProjectVersion.txt` with Android Build Support, the SDK, NDK and OpenJDK. Open `Assets/DVR/DVR.unity`.
+- Play the bundled short film or browse public IPTV. On Android, Media3 and the native OpenGLES3 bridge deliver streamed frames to the cinema screen. Channel availability varies by provider.
+- Watch on a flat or curved screen, switch to a dark cinema, or enable optional AI depth relief. The depth effect estimates surface relief from decoded video.
+- Listen through the front stereo pair, add copies of that pair, or use headphones. Room sources follow the screen and can be repositioned.
+- Browse authorized Google Drive media through the optional companion. Official streaming services open in their own web players.
 
-## Use the cinema
+**Experimental** — Afterglow is an original animated 3D performance. Choose it in the library and select **Step inside** to explore the scene used for the cinema feed. Turning ordinary movies into walkable scenes remains future research.
 
-- Look toward the screen and press **X** to center the station in front of you.
-- Point at **Discs** to choose a source. **Eject** returns it to its cradle.
-- During a film, press **B** or **Y**, or point at **Show controls**, to pause, skip ten seconds or adjust volume.
-- Choose **Deck height** or **Screen position**, then move either thumbstick to adjust it.
-- On **Personal**, the Google Drive badge identifies the connected account. **Search** finds a folder by name. **Folders** lets you browse My Drive, shared items and shared drives.
+## Run it
 
-[Build and device commands](AGENTS.md) · [Latest tests and outstanding checks](REVIEW.md) · [Drive companion setup](DriveService/README.md) · [Sources and licenses](MEDIA.md)
+1. Open the repository root in Unity **6000.3.19f1**, with Android Build Support, SDK, NDK and OpenJDK. Open the generated scene at `Assets/DVR/DVR.unity`.
+2. Follow the [build and device commands](AGENTS.md) for Quest and the [simulator and fixture guide](Docs/Tooling/PLAYBACK_FIXTURES.md) for Windows.
+3. Press **B** or **Y** to show transport or reveal the return control in Afterglow. Press **X** to recenter the screen while keeping the deck in place. The left stick adjusts the screen while **Move screen** is active.
+
+The Android build and Windows tests have separate evidence. Quest playback, controls, comfort and sustained performance on the current branch are pending. See [test results](REVIEW.md) and [remaining work](TODO.md).
+
+[Architecture](Docs/Tooling/PROJECT_ARCHITECTURE.md) · [Drive setup](DriveService/README.md) · [Media and attribution](MEDIA.md) · [Security](SECURITY.md)
