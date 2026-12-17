@@ -2,7 +2,6 @@
 using System;
 using System.Runtime.InteropServices;
 using UnityEngine;
-using UnityEngine.Scripting;
 
 namespace DVR
 {
@@ -13,24 +12,26 @@ namespace DVR
         [DllImport(Plugin)] private static extern int DvrPresentedFrames(IntPtr session);
         [DllImport(Plugin)] private static extern IntPtr DvrRenderEvent();
 
-        private readonly MediaEvents events = new();
         private readonly AndroidJavaObject media;
         private readonly AndroidJavaObject producer;
         private readonly AndroidJavaObject surface;
+        private readonly AndroidJavaObject sharedBuffer;
         private IntPtr session;
         private IntPtr renderEvent;
         private readonly UnityEngine.Rendering.CommandBuffer commands = new() { name = "Present DVR video" };
         private readonly bool isMovie;
-        private bool started;
         private bool paused;
+        private string failure;
         public Texture2D Texture { get; private set; }
         public float Aspect { get; private set; } = 16f / 9f;
         public bool Paused => paused;
-        public double PlaybackSeconds => media.Call<int>("getCurrentPosition") / 1000.0;
+        public double PlaybackSeconds => media.Call<long>("positionMs") / 1000.0;
         public long DecodedFrames => session == IntPtr.Zero ? 0 : DvrPresentedFrames(session);
         public bool HasFrame => DecodedFrames > 0;
-        public bool Ended => events.Ended;
-        public string Error => events.Error ?? (DecodedFrames < 0 ? "Projection texture unavailable" : null);
+        public bool Ended { get; private set; }
+        public string Error => failure ?? (DecodedFrames < 0 ? "Projection texture unavailable" : null);
+        /// <summary>Start of the player's shared audio buffer (see DvrPlayer.java), or zero.</summary>
+        public IntPtr AudioBuffer { get; }
 
         public AndroidLiveVideo(string url, string bearer, bool movie)
         {
@@ -39,25 +40,11 @@ namespace DVR
             {
                 producer = new AndroidJavaObject("android.graphics.SurfaceTexture", false);
                 surface = new AndroidJavaObject("android.view.Surface", producer);
-                media = new AndroidJavaObject("android.media.MediaPlayer");
-                media.Call("setOnPreparedListener", new PreparedListener(events));
-                media.Call("setOnErrorListener", new ErrorListener(events));
-                media.Call("setOnCompletionListener", new CompletionListener(events));
-                media.Call("setSurface", surface);
-                media.Call("setVolume", 0f, 0f);
                 using var unity = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
                 using var activity = unity.GetStatic<AndroidJavaObject>("currentActivity");
-                using var uris = new AndroidJavaClass("android.net.Uri");
-                using var uri = uris.CallStatic<AndroidJavaObject>("parse", url);
-                if (string.IsNullOrEmpty(bearer)) media.Call("setDataSource", activity, uri);
-                else
-                {
-                    using var headers = new AndroidJavaObject("java.util.HashMap");
-                    using var auth = headers.Call<AndroidJavaObject>("put", "Authorization", "Bearer " + bearer);
-                    using var redirectPolicy = headers.Call<AndroidJavaObject>("put", "android-allow-cross-domain-redirect", "0");
-                    media.Call("setDataSource", activity, uri, headers);
-                }
-                media.Call("prepareAsync");
+                media = new AndroidJavaObject("com.lakshya.dvr.DvrPlayer", activity, surface, url, bearer ?? "");
+                sharedBuffer = media.Call<AndroidJavaObject>("sharedBuffer");
+                AudioBuffer = Address(sharedBuffer.GetRawObject());
             }
             catch
             {
@@ -66,18 +53,19 @@ namespace DVR
             }
         }
 
+        // The only unsafe code in DVR: Unity 6 returns the direct buffer address as a pointer.
+        private static unsafe IntPtr Address(IntPtr buffer) => (IntPtr)AndroidJNI.GetDirectBufferAddress(buffer);
+
         public void Update()
         {
-            if (!events.Prepared || events.Error != null) return;
-            if (!started)
-            {
-                media.Call("start");
-                started = true;
-            }
+            var state = media.Call<int>("state");
+            if (state == 3) { failure = "Media3 " + media.Call<string>("error"); return; }
+            if (state == 2) { Ended = true; return; }
+            if (state != 1) return;
             if (session == IntPtr.Zero)
             {
-                int width = media.Call<int>("getVideoWidth");
-                int height = media.Call<int>("getVideoHeight");
+                int width = media.Call<int>("videoWidth");
+                int height = media.Call<int>("videoHeight");
                 if (width <= 0 || height <= 0) return;
                 Aspect = (float)width / height;
                 // An adaptive live feed can start small, then switch to HD on the same decoder surface.
@@ -100,29 +88,33 @@ namespace DVR
             Graphics.ExecuteCommandBuffer(commands);
         }
 
-        public void SetVolume(float volume) => media.Call("setVolume", volume, volume);
+        /// <summary>Device output, used only when Unity's speakers are unavailable.</summary>
+        public void SetDeviceVolume(float volume) => media.Call("setDeviceVolume", volume);
 
         public void TogglePause()
         {
             if (!HasFrame) return;
-            media.Call(paused ? "start" : "pause");
+            media.Call("play", paused);
             paused = !paused;
         }
 
         public void Seek(float seconds)
         {
             if (!HasFrame) return;
-            int duration = media.Call<int>("getDuration");
-            if (duration > 0) media.Call("seekTo", Mathf.Clamp(media.Call<int>("getCurrentPosition") + Mathf.RoundToInt(seconds * 1000), 0, duration - 1));
+            long duration = media.Call<long>("durationMs");
+            if (duration > 0)
+                media.Call("seekTo", Math.Max(0, Math.Min(duration - 1, media.Call<long>("positionMs") + (long)(seconds * 1000))));
         }
 
         public void Dispose()
         {
+            AudioBridge.Detach(AudioBuffer);
             if (media != null)
             {
                 try { media.Call("release"); }
                 finally { media.Dispose(); }
             }
+            sharedBuffer?.Dispose();
             if (session != IntPtr.Zero)
             {
                 Submit(2);
@@ -134,40 +126,6 @@ namespace DVR
             surface?.Dispose();
             producer?.Dispose();
             if (Texture != null) UnityEngine.Object.Destroy(Texture);
-        }
-
-        private sealed class MediaEvents
-        {
-            public volatile bool Prepared;
-            public volatile bool Ended;
-            public volatile string Error;
-        }
-
-        private sealed class PreparedListener : AndroidJavaProxy
-        {
-            private readonly MediaEvents events;
-            public PreparedListener(MediaEvents events) : base("android.media.MediaPlayer$OnPreparedListener") => this.events = events;
-            [Preserve] public void onPrepared(AndroidJavaObject player) => events.Prepared = true;
-        }
-
-        private sealed class ErrorListener : AndroidJavaProxy
-        {
-            private readonly MediaEvents events;
-            public ErrorListener(MediaEvents events) : base("android.media.MediaPlayer$OnErrorListener") => this.events = events;
-
-            [Preserve]
-            public bool onError(AndroidJavaObject player, int code, int extra)
-            {
-                events.Error = $"Android MediaPlayer error {code}, {extra}";
-                return true;
-            }
-        }
-
-        private sealed class CompletionListener : AndroidJavaProxy
-        {
-            private readonly MediaEvents events;
-            public CompletionListener(MediaEvents events) : base("android.media.MediaPlayer$OnCompletionListener") => this.events = events;
-            [Preserve] public void onCompletion(AndroidJavaObject player) => events.Ended = true;
         }
     }
 }

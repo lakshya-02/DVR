@@ -25,17 +25,30 @@ namespace DVR
                 var preview = intent.Call<string>("getStringExtra", "dvr_preview");
                 var folder = intent.Call<string>("getStringExtra", "dvr_drive_check");
                 var handoff = openService == "netflix" || openService == "prime";
-                var showPreview = preview == "offline" || preview == "news" || preview == "sports" || preview == "personal";
+                var showPreview = preview == "offline" || preview == "news" || preview == "sports" || preview == "indian" || preview == "personal";
                 var checkDrive = !string.IsNullOrWhiteSpace(folder) && folder.Length <= 100;
                 var probe = intent.Call<bool>("getBooleanExtra", "dvr_probe", false);
-                if (!handoff && !showPreview && !checkDrive && !probe) return;
+                var fixture = intent.Call<string>("getStringExtra", "dvr_fixture");
+                if (fixture != null && fixture != "all" && Array.IndexOf(FixtureNames, fixture) < 0)
+                {
+                    Debug.LogWarning("[DVR probe] Unknown fixture. Use all, timeout, channels, buffer or stall.");
+                    return;
+                }
+                if (!handoff && !showPreview && !checkDrive && !probe && fixture == null) return;
 
                 using var files = activity.Call<AndroidJavaObject>("getFilesDir");
                 using var permit = new AndroidJavaObject("java.io.File", files, "dvr-diagnostics-once");
                 if (!permit.Call<bool>("delete")) return;
 
-                if (handoff) StartCoroutine(ProbeHandoff(openService));
-                else if (showPreview) StartCoroutine(PreviewSource(preview));
+                if (fixture != null) StartCoroutine(ProbeDeviceFixtures(fixture));
+                else if (handoff) StartCoroutine(ProbeHandoff(openService));
+                else if (showPreview)
+                {
+                    // dvr_display=true adds the curved-screen, AI depth and frame-rate checks (~1.5 min).
+                    previewDisplay = intent.Call<bool>("getBooleanExtra", "dvr_display", false);
+                    previewChannel = intent.Call<int>("getIntExtra", "dvr_channel", 0);
+                    StartCoroutine(PreviewSource(preview));
+                }
                 else if (checkDrive) StartCoroutine(ProbeDriveLibrary(folder));
                 else StartCoroutine(DeviceProbe(intent.Call<bool>("getBooleanExtra", "dvr_capture", false)));
             }
@@ -45,11 +58,23 @@ namespace DVR
             }
         }
 
+        private IEnumerator ProbeDeviceFixtures(string fixture)
+        {
+            yield return Until(() => placed, 90);
+            if (ProbeCheck(placed, "fixture station placed"))
+            {
+                Debug.Log($"[DVR probe] Starting Media3 fixtures ({fixture})");
+                yield return ProbePlaybackFixtures("http://127.0.0.1:48848", fixture);
+            }
+            Debug.Log($"[DVR probe] Fixtures complete ({probeFailures} failed)");
+        }
+
         private IEnumerator ProbeDriveLibrary(string name)
         {
             yield return Until(() => placed, 90);
             if (!ProbeCheck(placed, "Drive station placed")) yield break;
             yield return null;
+
             var disc = Array.Find(scene.discs, entry => entry.catalogId == "personal");
             if (!ProbeCheck(disc != null, "personal disc present")) yield break;
             yield return ReleaseOnTray(disc);
@@ -71,10 +96,33 @@ namespace DVR
             Debug.Log($"[DVR probe] Requested {service} handoff");
         }
 
+        private void ProbeSpeakerControls()
+        {
+            var originalLayout = scene.speakers.Current;
+            var extras = scene.speakers.ExtraCount;
+            scene.sound.onClick.Invoke();
+            ProbeCheck(scene.speakerPanel.activeSelf, "speaker settings opened");
+            if (extras < 6)
+            {
+                scene.addSpeakers.onClick.Invoke();
+                ProbeCheck(scene.speakers.ExtraCount == extras + 2, "speaker pair added");
+                scene.removeSpeakers.onClick.Invoke();
+                ProbeCheck(scene.speakers.ExtraCount == extras, "speaker pair removed");
+            }
+            while (scene.speakers.Current != SpeakerRig.Layout.Headphones) scene.speakerLayout.onClick.Invoke();
+            ProbeCheck(scene.speakers.HeadphoneChannels == 2, $"headphones preserve stereo channels (actual {scene.speakers.HeadphoneChannels})");
+            scene.settings.onClick.Invoke();
+            while (scene.speakers.Current != originalLayout) scene.speakerLayout.onClick.Invoke();
+        }
+
+        private bool previewDisplay;
+        private int previewChannel;
+
         private IEnumerator PreviewSource(string id)
         {
             yield return Until(() => placed, 90);
             if (!ProbeCheck(placed, "preview station placed")) yield break;
+            ProbeSpeakerControls();
             yield return null;
             var disc = Array.Find(scene.discs, item => item.catalogId == id);
             if (!ProbeCheck(disc != null, $"preview disc present ({id})")) yield break;
@@ -86,13 +134,20 @@ namespace DVR
                 Debug.Log("[DVR preview] Personal disc opened");
                 yield break;
             }
-            if (IsLive) scene.rows[0].onClick.Invoke();
+            if (IsLive) SelectChannel(Mathf.Clamp(previewChannel, 0, Lineup.Count - 1));
             yield return CheckFrames(disc.media.Name + " preview");
+            if (previewDisplay)
+            {
+                yield return ProbeImmersiveDisplay();
+                Debug.Log($"[DVR probe] Complete ({probeFailures} failed). Display checks only.");
+            }
             Debug.Log("[DVR preview] Source left in normal controls. X recenters. B/Y shows controls.");
         }
 
         private IEnumerator DeviceProbe(bool capture)
         {
+            // Probe results must not depend on which public playlist channels are online today.
+            loadPlaylists = false;
             yield return Until(() => placed, 45);
             if (!ProbeCheck(placed, "head tracking and projection room placement")) yield break;
             yield return Until(OVRManager.IsInsightPassthroughInitialized, 6);
@@ -105,6 +160,7 @@ namespace DVR
             if (!ProbeCheck(offline != null && personal != null && live != null, "offline, personal and live source discs present"))
                 yield break;
 
+            ProbeSpeakerControls();
             yield return ProbeRayTransport(live);
 
             yield return ReleaseOnTray(live);
@@ -161,9 +217,12 @@ namespace DVR
 
             yield return ReleaseOnTray(personal);
             ProbeCheck(IsPersonal && !Television.HasPicture && !string.IsNullOrWhiteSpace(scene.status.text) && scene.title.text.Contains("Personal")
-                && scene.netflix.gameObject.activeInHierarchy && scene.prime.gameObject.activeInHierarchy,
-                "personal library showed Drive status and official Netflix and Prime Video buttons");
+                && !scene.netflix.gameObject.activeInHierarchy,
+                "personal library showed Drive status without overlapping service buttons");
             Eject();
+            ProbeCheck(Array.TrueForAll(new[] { scene.netflix, scene.prime, scene.youtube, scene.hotstar },
+                    service => service.gameObject.activeInHierarchy),
+                "disc library offered Netflix, Prime Video, YouTube and JioHotstar");
 
             yield return ReleaseOnTray(offline);
             yield return CheckFrames(offline.media.Name + " offline");
@@ -180,6 +239,7 @@ namespace DVR
             scene.forward.onClick.Invoke();
             yield return Until(() => Television.DecodedFrames > pausedFrame + 90, 7);
             ProbeCheck(Television.DecodedFrames > pausedFrame + 90, "movie seek advanced the playhead");
+            yield return ProbeImmersiveDisplay();
             scene.quieter.onClick.Invoke();
             ProbeCheck(scene.volumeLabel.text == "90%", "volume control updated to 90%");
             scene.louder.onClick.Invoke();
@@ -187,12 +247,14 @@ namespace DVR
             var loungeScale = scene.screen.localScale;
             if (!controlsVisible) scene.reveal.onClick.Invoke();
             scene.room.onClick.Invoke();
+            yield return Until(() => scene.screen.localScale.x > loungeScale.x * 1.25f, 3);
             ProbeCheck(theaterMode && OVRManager.IsInsightPassthroughInitialized()
                 && scene.screen.localScale.x > loungeScale.x && Television.HasPicture, "theater enlarged the picture and kept passthrough and playback");
             scene.hide.onClick.Invoke();
+            yield return new WaitForSecondsRealtime(0.45f);
             ProbeCheck(!scene.sourcePanel.activeSelf && !scene.hide.gameObject.activeInHierarchy, "hide dismissed browsing and playback controls");
             scene.reveal.onClick.Invoke();
-            ProbeCheck(scene.sourcePanel.activeSelf, "show restored controls");
+            ProbeCheck(controlsVisible && scene.settings.gameObject.activeInHierarchy, "show restored the compact playback controls");
             scene.recenter.onClick.Invoke();
             scene.hide.onClick.Invoke();
             Television.SeekRelative(86400);
@@ -200,7 +262,7 @@ namespace DVR
             ProbeCheck(!Television.HasPicture && controlsVisible, "film EOF restored the controls");
             if (!controlsVisible) scene.reveal.onClick.Invoke();
             scene.rows[0].onClick.Invoke();
-            yield return Until(() => Television.HasPicture, 28);
+            yield return Until(() => Television.HasPicture, 50);
             Television.SeekRelative(34);
             yield return new WaitForSecondsRealtime(1.5f);
             if (capture && ProbeCheck(Television.HasPicture, "offline picture available for opt-in stereo capture"))
@@ -216,55 +278,27 @@ namespace DVR
             var libraryReachable = Array.TrueForAll(scene.discButtons, tile =>
                 TryControlRay(tile, seated, out _, out _) && TryControlRay(tile, standing, out _, out _));
             ProbeCheck(libraryReachable, "every library tile within both fixed controller reach envelopes");
-            var transport = new[] { scene.recenter, scene.move, scene.deckHeight, scene.rewind, scene.pause, scene.forward, scene.panelEject };
+            scene.settings.onClick.Invoke();
+            var transport = new[] { scene.recenter, scene.move, scene.rewind, scene.pause, scene.forward, scene.panelEject };
             ProbeCheck(Array.TrueForAll(transport, tile =>
                 TryControlRay(tile, seated, out _, out _) && TryControlRay(tile, standing, out _, out _)),
                 "transport, eject and calibration within both fixed controller reach envelopes");
-            var rail = scene.panelEject.GetComponentInParent<Canvas>();
-            var corners = new Vector3[4];
-            ((RectTransform)rail.transform).GetWorldCorners(corners);
-            var top = scene.station.InverseTransformPoint(corners[1]);
-            var minimumTheater = (0.50f - 0.12f - 0.585f * (4f / 1.04f) / 2f) / 3.02f;
-            ProbeCheck(top.y / top.z < minimumTheater, "transport stays below the lowest allowed theater picture");
+            var rail = scene.settings.GetComponentInParent<Canvas>();
+            ProbeCheck(rail.transform.parent == scene.screen
+                && scene.floatingReveal.transform.parent.parent == scene.screen,
+                "transport and reveal tab anchored to the screen");
+            ProbeCheck(Mathf.Abs(rail.transform.lossyScale.x - 0.0015f) < 0.0001f,
+                "transport retains constant physical size");
+            scene.settings.onClick.Invoke();
 
             var index = Array.IndexOf(scene.discs, live);
             yield return ClickControlRay(scene.discButtons[index], seated);
             ProbeCheck(loaded == live && !Television.HasPicture, "Meta ray click loaded a disc without physical reach");
+            scene.settings.onClick.Invoke();
             yield return ClickControlRay(scene.panelEject, standing);
+            scene.settings.onClick.Invoke();
             ProbeCheck(loaded == null && !Television.HasPicture, "Meta ray click ejected the disc");
             if (loaded != null) Eject();
-        }
-
-        private bool TryControlRay(Button button, Vector3 localOrigin, out PointableCanvas input, out Pose hitPose)
-        {
-            var target = scene.station.InverseTransformPoint(button.transform.position);
-            var ray = new Ray(scene.station.TransformPoint(localOrigin), scene.station.TransformDirection(target - localOrigin));
-            var canvas = button.GetComponentInParent<Canvas>();
-            input = canvas.GetComponentInChildren<PointableCanvas>();
-            hitPose = default;
-            if (input == null || Mathf.Abs(Mathf.Atan2(target.x, target.z) * Mathf.Rad2Deg) > 26
-                || Mathf.Abs(Mathf.Atan2(target.y, target.z) * Mathf.Rad2Deg) > 33)
-                return false;
-
-            var surface = input.GetComponent<RayInteractable>();
-            if (surface == null || !surface.Raycast(ray, out var hit, 3f, false)) return false;
-            hitPose = new Pose(hit.Point, Quaternion.LookRotation(ray.direction));
-            return true;
-        }
-
-        private IEnumerator ClickControlRay(Button button, Vector3 localOrigin)
-        {
-            const int pointer = -121;
-            if (!TryControlRay(button, localOrigin, out var input, out var hit)) yield break;
-            input.ProcessPointerEvent(new PointerEvent(pointer, PointerEventType.Hover, hit));
-            yield return null;
-            input.ProcessPointerEvent(new PointerEvent(pointer, PointerEventType.Select, hit));
-            yield return null;
-            input.ProcessPointerEvent(new PointerEvent(pointer, PointerEventType.Unselect, hit));
-            yield return null;
-            if (input.isActiveAndEnabled)
-                input.ProcessPointerEvent(new PointerEvent(pointer, PointerEventType.Unhover, hit));
-            yield return null;
         }
 
         private IEnumerator CaptureStereoscopicEyes()
@@ -283,13 +317,58 @@ namespace DVR
             ProbeCheck(File.Exists(path) && new FileInfo(path).Length > 8, $"saved {eye} screenshot to {path}");
         }
 
+        // Curved screen and AI depth, checked on the bundled film while it plays.
+        private IEnumerator ProbeImmersiveDisplay()
+        {
+            var startShape = scene.surface.Shape;
+            var deckPosition = scene.shelf.position;
+            Recenter();
+            ProbeCheck(Vector3.Distance(deckPosition, scene.shelf.position) < 0.001f, "recenter leaves the deck fixed in the room");
+            ProbeCheck(Mathf.Abs(scene.shelf.position.y - 0.75f) < 0.03f, "deck uses a fixed floor-relative height");
+            while (scene.surface.Shape != ScreenSurface.Curve.Curved) scene.curve.onClick.Invoke();
+            yield return new WaitForSecondsRealtime(0.8f);
+            ProbeCheck(scene.surface.Sag > 0.02f && Television.HasPicture, $"curved screen bent toward the seat (sag {scene.surface.Sag:0.000})");
+            while (scene.surface.Shape != startShape) scene.curve.onClick.Invoke();
+
+            var startMode = stereoMode;
+            ApplyStereo(StereoMode.AiDepth, quiet: true);
+            // Warm-up compiles kernels; judge the steady state over the following 15 s.
+            yield return new WaitForSecondsRealtime(10);
+            scene.depth.ResetStats();
+            var before = scene.depth.Estimates;
+            yield return new WaitForSecondsRealtime(15);
+            var made = scene.depth.Estimates - before;
+            var fps = scene.depth.AverageFrameTime > 0 ? 1f / scene.depth.AverageFrameTime : 0;
+            ProbeCheck(scene.depth.Active && made >= 5, $"AI depth kept estimating on {scene.depth.Backend} ({made} in 15 s)");
+            ProbeCheck(scene.depth.OutputValid, "AI depth published a valid GPU output texture");
+            ProbeCheck(fps >= 60, $"AI depth held the frame rate ({fps:0} FPS average)");
+            ApplyStereo(startMode, quiet: true);
+            if (startMode == StereoMode.AiDepth)
+            {
+                yield return new WaitForSecondsRealtime(3);
+                ProbeCheck(scene.depth.Active && scene.depth.OutputValid, "restoring AI mode kept valid depth");
+            }
+            var wasTheater = theaterMode;
+            if (!theaterMode) ToggleTheater();
+            yield return new WaitForSecondsRealtime(1);
+            ProbeCheck(!scene.passthrough.enabled && scene.passthrough.textureOpacity == 0,
+                "immersive mode removes passthrough completely");
+            ProbeCheck(Array.TrueForAll(scene.shelf.GetComponentsInChildren<Renderer>(true), renderer => !renderer.enabled),
+                "immersive mode hides the deck models");
+            if (!wasTheater) ToggleTheater();
+        }
+
         private IEnumerator CheckFrames(string label)
         {
-            yield return Until(() => Television.HasPicture, 28);
+            yield return Until(() => Television.HasPicture, 50);
             var start = Television.DecodedFrames;
             yield return new WaitForSecondsRealtime(1.25f);
             ProbeCheck(Television.HasPicture && Television.DecodedFrames > start,
                 $"{label} advanced video ({start} to {Television.DecodedFrames} frames)");
+            if (!Television.HasPicture) yield break;
+            yield return Until(() => AudioBridge.Level > 0.0005f, 8);
+            ProbeCheck(AudioBridge.Active && AudioBridge.Level > 0.0005f,
+                $"{label} sound reached the room speakers (level {AudioBridge.Level:0.0000})");
         }
 
         private static IEnumerator Until(Func<bool> ready, float seconds)

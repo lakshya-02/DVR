@@ -25,19 +25,18 @@ public static partial class DvrBuild
 {
     private const string Root = "Assets/DVR";
     private const string ScenePath = Root + "/DVR.unity";
-    private static readonly Color Ink = Hex(0x191515);
-    private static readonly Color Case = Hex(0x44312C);
-    private static readonly Color Paper = Hex(0xF5E0BD);
-    private static readonly Color Amber = Hex(0xD99550);
-    private static readonly Color Mint = Hex(0x96E1B5);
 
     [MenuItem("DVR/Rebuild prototype scene")]
     public static void Assemble()
     {
+        PrepareTypography();
         var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
         OVRQuickActionsAPI.AddOVRInteractionRig();
         var rig = UnityEngine.Object.FindAnyObjectByType<OVRCameraRig>();
         if (rig == null) throw new InvalidOperationException("Meta interaction rig has no OVRCameraRig.");
+        foreach (var component in UnityEngine.Object.FindObjectsByType<MonoBehaviour>(FindObjectsInactive.Include, FindObjectsSortMode.None))
+            if (component.GetType().Name is "OVRDebugHeadController" or "OVRSceneSampleController" or "OVRPlayerController" or "OVRRuntimeController")
+                UnityEngine.Object.DestroyImmediate(component);
         var manager = rig.GetComponent<OVRManager>();
         var managerFields = new SerializedObject(manager);
         managerFields.FindProperty("_trackingOriginType").intValue = (int)OVRManager.TrackingOrigin.FloorLevel;
@@ -54,6 +53,9 @@ public static partial class DvrBuild
         RenderSettings.skybox = null;
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
         RenderSettings.ambientLight = Hex(0x7D6C61);
+        RenderSettings.defaultReflectionMode = UnityEngine.Rendering.DefaultReflectionMode.Custom;
+        RenderSettings.customReflectionTexture = StudioReflection();
+        RenderSettings.reflectionIntensity = 0.85f;
         BuildProjectionRoom(rig);
 
         ConfigureAndroid();
@@ -86,6 +88,9 @@ public static partial class DvrBuild
     {
         if (!File.Exists(ScenePath)) Assemble();
         else ConfigureAndroid();
+        CheckPlaylistParser();
+        CheckAudioBridge();
+        CheckPlaybackConfiguration();
         var args = Environment.GetCommandLineArgs();
         var outputAt = Array.IndexOf(args, "-buildOutput") + 1;
         var output = outputAt > 0 && outputAt < args.Length ? args[outputAt] : "Builds/DVR.apk";
@@ -107,6 +112,7 @@ public static partial class DvrBuild
     {
         ConfigureOpenXR();
         PlayerSettings.colorSpace = ColorSpace.Linear;
+        PlayerSettings.allowUnsafeCode = true; // AndroidLiveVideo reads the Media3 audio buffer address.
         PlayerSettings.SplashScreen.show = false;
         PlayerSettings.SplashScreen.showUnityLogo = false;
         PlayerSettings.graphicsJobs = false;
@@ -122,6 +128,13 @@ public static partial class DvrBuild
         EditorUserBuildSettings.androidBuildSubtarget = MobileTextureSubtarget.ASTC;
         PlayerSettings.SetUseDefaultGraphicsAPIs(BuildTarget.Android, false);
         PlayerSettings.SetGraphicsAPIs(BuildTarget.Android, new[] { UnityEngine.Rendering.GraphicsDeviceType.OpenGLES3 });
+
+        // Room speakers: Meta XR Audio HRTF spatializer. AudioBridge measures the mixer latency for lip-sync.
+        var audio = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/AudioManager.asset")[0]);
+        audio.FindProperty("m_SpatializerPlugin").stringValue = "Meta XR Audio";
+        audio.FindProperty("m_DSPBufferSize").intValue = 1024; // 512 made Meta XR Audio fail with error 2001.
+        audio.FindProperty("m_SampleRate").intValue = 48000;     // "Device default" resolved to 24 kHz on Quest 3.
+        audio.ApplyModifiedPropertiesWithoutUndo();
 
         var config = OVRProjectConfig.CachedProjectConfig;
         config.insightPassthroughSupport = OVRProjectConfig.FeatureSupport.Required;
@@ -141,9 +154,11 @@ public static partial class DvrBuild
         }
     }
 
-    private static void ConfigureOpenXR()
+    [MenuItem("DVR/Configure simulator OpenXR")]
+    public static void ConfigureSimulator() => ConfigureOpenXR(BuildTargetGroup.Standalone);
+
+    private static void ConfigureOpenXR(BuildTargetGroup target = BuildTargetGroup.Android)
     {
-        const BuildTargetGroup target = BuildTargetGroup.Android;
         if (!EditorBuildSettings.TryGetConfigObject(XRGeneralSettings.k_SettingsKey, out XRGeneralSettingsPerBuildTarget settings))
         {
             settings = ScriptableObject.CreateInstance<XRGeneralSettingsPerBuildTarget>();
@@ -160,12 +175,14 @@ public static partial class DvrBuild
         const string loader = "UnityEngine.XR.OpenXR.OpenXRLoader";
         if (!XRPackageMetadataStore.IsLoaderAssigned(loader, target)
             && !XRPackageMetadataStore.AssignLoader(general.Manager, loader, target))
-            throw new InvalidOperationException("Could not assign the Android OpenXR loader.");
+            throw new InvalidOperationException($"Could not assign the {target} OpenXR loader.");
 
         FeatureHelpers.RefreshFeatures(target);
         var openXR = OpenXRSettings.GetSettingsForBuildTargetGroup(target);
+        var subsampled = openXR.GetFeature<MetaXRSubsampledLayout>();
+        if (subsampled != null) { subsampled.enabled = false; EditorUtility.SetDirty(subsampled); }
         openXR.renderMode = OpenXRSettings.RenderMode.SinglePassInstanced;
-        Enable<MetaQuestFeature>(openXR);
+        if (target == BuildTargetGroup.Android) Enable<MetaQuestFeature>(openXR);
         Enable<MetaXRFeature>(openXR);
         Enable<OculusTouchControllerProfile>(openXR);
         Enable<MetaQuestTouchPlusControllerProfile>(openXR);
@@ -207,61 +224,34 @@ public static partial class DvrBuild
         UnityEngine.Object.DestroyImmediate(box.GetComponent<Collider>());
     }
 
-    private static Material MaterialAsset(string name, Color color)
-    {
-        var path = $"{Root}/{name}.mat";
-        var material = AssetDatabase.LoadAssetAtPath<Material>(path);
-        if (material == null)
-        {
-            material = new Material(Shader.Find("Unlit/Color")) { name = name };
-            AssetDatabase.CreateAsset(material, path);
-        }
-
-        material.color = color;
-        EditorUtility.SetDirty(material);
-        return material;
-    }
-
+    // Flat top and bottom faces with their own vertices, so printed artwork is lit evenly to the rim.
     private static Mesh RingMesh(string name, float inner, float outer, float thickness)
     {
-        var path = $"{Root}/{name}.asset";
-        var existing = AssetDatabase.LoadAssetAtPath<Mesh>(path);
-        if (existing != null) return existing;
-
         const int segments = 64;
-        var vertices = new Vector3[4 * segments];
-        var triangles = new int[24 * segments];
+        var vertices = new System.Collections.Generic.List<Vector3>();
+        var triangles = new System.Collections.Generic.List<int>();
+        var top = Vector3.up * (thickness / 2);
         for (var index = 0; index < segments; index++)
         {
             var theta = Mathf.PI * 2 * index / segments;
             var radial = new Vector3(Mathf.Cos(theta), 0f, Mathf.Sin(theta));
-            var top = Vector3.up * (thickness / 2);
-            var vertex = 4 * index;
-            vertices[vertex] = radial * inner + top;
-            vertices[vertex + 1] = radial * outer + top;
-            vertices[vertex + 2] = radial * inner - top;
-            vertices[vertex + 3] = radial * outer - top;
+            // 0-1 top face, 2-3 bottom face, 4-5 outer wall, 6-7 inner wall.
+            vertices.AddRange(new[] { radial * inner + top, radial * outer + top, radial * inner - top, radial * outer - top,
+                radial * outer + top, radial * outer - top, radial * inner + top, radial * inner - top });
         }
 
         for (var index = 0; index < segments; index++)
         {
-            var v = 4 * index;
-            var n = 4 * ((index + 1) % segments);
-            var offset = 24 * index;
-            var faces = new[] { v, n, n+1, v, n+1, v+1, v+2, v+3, n+3, v+2, n+3, n+2,
-                v+1, n+1, n+3, v+1, n+3, v+3, v, v+2, n+2, v, n+2, n };
-            Array.Copy(faces, 0, triangles, offset, faces.Length);
+            var v = 8 * index;
+            var n = 8 * ((index + 1) % segments);
+            triangles.AddRange(new[] { v, n, n + 1, v, n + 1, v + 1, v + 2, v + 3, n + 3, v + 2, n + 3, n + 2,
+                v + 4, n + 4, n + 5, v + 4, n + 5, v + 5, v + 6, v + 7, n + 7, v + 6, n + 7, n + 6 });
         }
 
-        var mesh = new Mesh { name = name, vertices = vertices, triangles = triangles };
-        var uv = new Vector2[vertices.Length];
-        for (var i = 0; i < uv.Length; i++)
-            uv[i] = new Vector2(vertices[i].x, vertices[i].z) / (2f * outer) + Vector2.one * 0.5f;
-        mesh.uv = uv;
-        mesh.RecalculateNormals();
-        mesh.RecalculateBounds();
-        AssetDatabase.CreateAsset(mesh, path);
-        return mesh;
+        var uv = new System.Collections.Generic.List<Vector2>();
+        foreach (var vertex in vertices)
+            uv.Add(new Vector2(vertex.x, vertex.z) / (2f * outer) + Vector2.one * 0.5f);
+        return StoreMesh($"{Root}/{name}.asset", name, vertices, uv, triangles);
     }
 
     private static Canvas MakeCanvas(string name, Transform parent, Camera camera, Vector3 center, Vector2 size, float scale)
@@ -285,49 +275,6 @@ public static partial class DvrBuild
         rect.anchoredPosition = new Vector2(x, y);
         rect.sizeDelta = new Vector2(width, height);
         return item.GetComponent<T>();
-    }
-
-    private static Image ImageAt(Transform parent, string name, float x, float y, float width, float height, Color color)
-    {
-        var image = Ui<Image>(parent, name, x, y, width, height);
-        image.color = color;
-        image.raycastTarget = false;
-        return image;
-    }
-
-    private static Text Label(Transform parent, string text, float x, float y, float width, float height,
-        int size, Color color, TextAnchor align, bool emphasis = false)
-    {
-        var label = Ui<Text>(parent, text, x, y, width, height);
-        var weight = emphasis ? "Bold" : "Regular";
-        label.font = AssetDatabase.LoadAssetAtPath<Font>($"{Root}/Typography/AtkinsonHyperlegible-{weight}.ttf");
-        if (label.font == null) throw new InvalidOperationException($"Missing Atkinson Hyperlegible {weight} font.");
-        label.text = text;
-        label.fontSize = size;
-        label.color = color;
-        label.alignment = align;
-        label.raycastTarget = false;
-        return label;
-    }
-
-    private static Button MakeButton(Transform parent, string name, float x, float y, float width, float height)
-    {
-        var image = ImageAt(parent, name, x, y, width, height, Color.white);
-        image.raycastTarget = true;
-        var button = image.gameObject.AddComponent<Button>();
-        var colors = button.colors;
-        colors.normalColor = Case;
-        colors.highlightedColor = Hex(0x6F4F3B);
-        colors.selectedColor = colors.highlightedColor;
-        colors.pressedColor = Hex(0x855634);
-        colors.disabledColor = Hex(0x302523);
-        button.colors = colors;
-        button.targetGraphic = image;
-        var navigation = button.navigation;
-        navigation.mode = Navigation.Mode.None;
-        button.navigation = navigation;
-        Label(button.transform, name, 0, 0, width - 12, height - 6, 23, Paper, TextAnchor.MiddleCenter);
-        return button;
     }
 
     private static void Set(SerializedObject target, string name, UnityEngine.Object value) =>
